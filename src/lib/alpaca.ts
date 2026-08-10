@@ -75,11 +75,23 @@ export async function getBars(symbol: string, timeframe: string, limit: number =
     return getCryptoBars(symbol, timeframe, limit);
   }
 
+  // 3Day: Alpaca doesn't support natively — fetch daily and aggregate
+  if (timeframe === '3Day') {
+    const dailyBars = await getBars(symbol, '1Day', limit * 3);
+    return aggregateBars(dailyBars, 3);
+  }
+
   try {
+    // Map timeframe for Alpaca API (1Week/1Month need special mapping)
+    const alpacaTf = timeframe === '1Week' ? '1Week' : timeframe === '1Month' ? '1Month' : timeframe;
     // Calculate start date to ensure we get enough bars
-    const daysBack = timeframe === '1Day' ? limit + 30 : timeframe === '4Hour' ? Math.ceil(limit / 2) + 5 : Math.ceil(limit / 7) + 3;
+    const daysBack = timeframe === '1Month' ? limit * 35 :
+                     timeframe === '1Week' ? limit * 9 :
+                     timeframe === '1Day' ? limit + 30 :
+                     timeframe === '4Hour' ? Math.ceil(limit / 2) + 5 :
+                     Math.ceil(limit / 7) + 3;
     const start = new Date(Date.now() - daysBack * 24 * 60 * 60 * 1000).toISOString();
-    const url = `${ALPACA_DATA_URL}/v2/stocks/${symbol}/bars?timeframe=${timeframe}&limit=${limit}&adjustment=split&start=${start}`;
+    const url = `${ALPACA_DATA_URL}/v2/stocks/${symbol}/bars?timeframe=${alpacaTf}&limit=${limit}&adjustment=split&start=${start}`;
     const response = await fetch(url, { headers: getHeaders() });
     
     if (!response.ok) {
@@ -184,4 +196,21 @@ export async function getCryptoQuote(symbol: string): Promise<{ price: number; t
     console.error(`Error fetching crypto quote for ${symbol}:`, error);
     return null;
   }
+}
+
+// ── Bar Aggregation (for 3Day from daily) ──
+function aggregateBars(bars: Bar[], n: number): Bar[] {
+  const result: Bar[] = [];
+  for (let i = 0; i <= bars.length - n; i += n) {
+    const chunk = bars.slice(i, i + n);
+    result.push({
+      timestamp: chunk[0].timestamp,
+      open: chunk[0].open,
+      high: Math.max(...chunk.map(b => b.high)),
+      low: Math.min(...chunk.map(b => b.low)),
+      close: chunk[chunk.length - 1].close,
+      volume: chunk.reduce((s, b) => s + b.volume, 0),
+    });
+  }
+  return result;
 }

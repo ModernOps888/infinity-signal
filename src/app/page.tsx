@@ -505,11 +505,54 @@ function BacktestPanel({ symbol, tf }: { symbol: string; tf: Timeframe }) {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// MultiTimeframeSummary — 4 compact cards
+// SignalHistoryPanel — shows recent logged signals
+// ══════════════════════════════════════════════════════════════════════════════
+function SignalHistoryPanel({ symbol }: { symbol: string }) {
+  const { data } = useSWR<{ signals: Array<{ id: string; timestamp: string; timeframe: string; direction: string; score: number; confidence: string; regime: string; price: number }> }>(
+    `/api/signals?symbol=${encodeURIComponent(symbol)}&limit=10`,
+    fetcher,
+    { refreshInterval: 30000, revalidateOnFocus: false }
+  );
+
+  if (!data?.signals?.length) return null;
+
+  return (
+    <div className="fade-in" style={{ ...GLASS, padding: 14, borderRadius: 12 }}>
+      <div style={{ fontSize: 11, fontWeight: 700, color: C.text3, marginBottom: 10, letterSpacing: '0.06em', textTransform: 'uppercase' }}>
+        📜 Signal History
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        {data.signals.map((s) => {
+          const color = s.direction.includes('BUY') ? C.green : s.direction.includes('SELL') ? C.red : C.text4;
+          const age = Math.round((Date.now() - new Date(s.timestamp).getTime()) / 60000);
+          const ageLabel = age < 60 ? `${age}m ago` : age < 1440 ? `${Math.round(age / 60)}h ago` : `${Math.round(age / 1440)}d ago`;
+          return (
+            <div key={s.id} style={{
+              display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px',
+              borderRadius: 8, background: 'rgba(255,255,255,0.02)',
+              borderLeft: `3px solid ${color}`,
+            }}>
+              <span style={{ fontSize: 10, fontWeight: 700, color, minWidth: 70 }}>{s.direction}</span>
+              <span style={{ fontFamily: 'var(--font-mono), monospace', fontSize: 11, fontWeight: 700, color: C.text2 }}>
+                {s.score > 0 ? '+' : ''}{s.score.toFixed(0)}
+              </span>
+              <span style={{ fontSize: 9, padding: '1px 6px', borderRadius: 4, background: `${color}15`, color }}>{s.confidence}</span>
+              <span style={{ fontSize: 9, color: C.text4 }}>{TIMEFRAME_LABELS[s.timeframe as Timeframe] || s.timeframe}</span>
+              <span style={{ fontSize: 9, color: C.text4, marginLeft: 'auto' }}>{ageLabel}</span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// MultiTimeframeSummary — 7 compact cards
 // ══════════════════════════════════════════════════════════════════════════════
 function MultiTimeframeSummary({ symbol, currentTf, onSelect }: { symbol: string; currentTf: Timeframe; onSelect: (tf: Timeframe) => void }) {
-  const tfs: Timeframe[] = ['15Min', '1Hour', '4Hour', '1Day'];
-  const tfWeights = [0.10, 0.20, 0.30, 0.40]; // 15m=10%, 1h=20%, 4h=30%, 1d=40%
+  const tfs: Timeframe[] = ['15Min', '1Hour', '4Hour', '1Day', '3Day', '1Week', '1Month'];
+  const tfWeights = [0.05, 0.10, 0.15, 0.25, 0.15, 0.20, 0.10]; // Weekly+Daily highest
   const results = tfs.map(tf => {
     // eslint-disable-next-line react-hooks/rules-of-hooks
     const { data } = useSWR<Analysis>(
@@ -580,7 +623,7 @@ function MultiTimeframeSummary({ symbol, currentTf, onSelect }: { symbol: string
         </div>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 6 }}>
         {tfs.map((tf, i) => {
           const a = results[i];
           const isActive = tf === currentTf;
@@ -768,6 +811,43 @@ function InstrumentDetail({ symbol }: { symbol: string }) {
     }
   }, [quote?.price]);
 
+  // Log signal to history when analysis loads (MEDIUM/HIGH confidence only)
+  useEffect(() => {
+    if (analysis && analysis.confidence !== 'LOW' && analysis.direction !== 'NEUTRAL') {
+      fetch('/api/signals', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          symbol: analysis.symbol, timeframe: analysis.timeframe,
+          direction: analysis.direction, score: analysis.score,
+          confidence: analysis.confidence, regime: analysis.regime,
+          price: analysis.price, buyCount: analysis.buyCount,
+          sellCount: analysis.sellCount, neutralCount: analysis.neutralCount,
+        }),
+      }).catch(() => {});
+    }
+  }, [analysis?.symbol, analysis?.timeframe, analysis?.direction, analysis?.score]);
+
+  // CSV export
+  const exportCSV = () => {
+    if (!analysis) return;
+    const allIndicators = [...analysis.oscillators, ...analysis.movingAverages, ...analysis.trend];
+    const header = 'Indicator,Value,Signal,Description';
+    const rows = allIndicators.map(i => `"${i.name}",${i.value},"${i.signal}","${i.description}"`);
+    const meta = [
+      `Symbol,${analysis.symbol}`, `Timeframe,${analysis.timeframe}`,
+      `Direction,${analysis.direction}`, `Score,${analysis.score}`,
+      `Confidence,${analysis.confidence}`, `Regime,${analysis.regime}`,
+      `Price,${analysis.price}`, `Timestamp,${analysis.timestamp}`, '',
+    ];
+    const csv = [...meta, header, ...rows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = `${analysis.symbol}_${analysis.timeframe}_${new Date().toISOString().slice(0,10)}.csv`;
+    a.click(); URL.revokeObjectURL(url);
+  };
+
   const change    = quote?.change ?? 0;
   const changePct = quote?.changePercent ?? 0;
   const isPos     = change > 0;
@@ -938,6 +1018,31 @@ function InstrumentDetail({ symbol }: { symbol: string }) {
 
             {/* Backtest */}
             <BacktestPanel symbol={symbol} tf={tf} />
+
+            {/* Export & Signal History */}
+            <div style={{ display: 'flex', gap: 8, padding: '12px 0' }}>
+              <button onClick={exportCSV} className="hover-lift" style={{
+                ...GLASS, padding: '8px 16px', cursor: 'pointer', border: `1px solid ${C.cyan}30`,
+                color: C.cyan, fontSize: 11, fontWeight: 700, borderRadius: 8,
+                display: 'flex', alignItems: 'center', gap: 6,
+              }}>
+                📥 Export CSV
+              </button>
+              <button onClick={() => {
+                if (!analysis) return;
+                const text = `${analysis.symbol} ${TIMEFRAME_LABELS[analysis.timeframe]} — ${analysis.direction} (${analysis.confidence})\nScore: ${analysis.score.toFixed(1)} | Regime: ${analysis.regime}\nPrice: $${analysis.price.toFixed(2)}\n${analysis.buyCount} Buy / ${analysis.sellCount} Sell / ${analysis.neutralCount} Neutral\n\nGenerated by Infinity Signal v2.0`;
+                navigator.clipboard.writeText(text).catch(() => {});
+              }} className="hover-lift" style={{
+                ...GLASS, padding: '8px 16px', cursor: 'pointer', border: `1px solid ${C.border}`,
+                color: C.text3, fontSize: 11, fontWeight: 700, borderRadius: 8,
+                display: 'flex', alignItems: 'center', gap: 6,
+              }}>
+                📋 Copy Summary
+              </button>
+            </div>
+
+            {/* Signal History */}
+            <SignalHistoryPanel symbol={symbol} />
           </div>
         ) : (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 200, color: C.text4, fontSize: 13 }}>

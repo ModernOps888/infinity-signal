@@ -21,13 +21,16 @@ export interface Quote {
 }
 
 // ── Timeframe ──
-export type Timeframe = '15Min' | '1Hour' | '4Hour' | '1Day';
+export type Timeframe = '15Min' | '1Hour' | '4Hour' | '1Day' | '3Day' | '1Week' | '1Month';
 
 export const TIMEFRAME_LABELS: Record<Timeframe, string> = {
   '15Min': '15m',
   '1Hour': '1h',
   '4Hour': '4h',
   '1Day': '1D',
+  '3Day': '3D',
+  '1Week': '1W',
+  '1Month': '1M',
 };
 
 export const TIMEFRAME_MINUTES: Record<Timeframe, number> = {
@@ -35,6 +38,9 @@ export const TIMEFRAME_MINUTES: Record<Timeframe, number> = {
   '1Hour': 60,
   '4Hour': 240,
   '1Day': 1440,
+  '3Day': 4320,
+  '1Week': 10080,
+  '1Month': 43200,
 };
 
 // ── Signal Direction ──
