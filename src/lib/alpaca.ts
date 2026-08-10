@@ -134,8 +134,11 @@ export async function searchAssets(query: string): Promise<Instrument[]> {
 
 export async function getCryptoBars(symbol: string, timeframe: string, limit: number = 500): Promise<Bar[]> {
   try {
-    // Alpaca crypto uses symbols without -USD suffix for some endpoints, but we keep it for clarity
-    const url = `${ALPACA_DATA_URL}/v1beta3/crypto/us/bars?symbols=${encodeURIComponent(symbol)}&timeframe=${timeframe}&limit=${limit}`;
+    // Alpaca crypto has lower limits — cap at 300
+    const cryptoLimit = Math.min(limit, 300);
+    const daysBack = timeframe === '1Day' ? cryptoLimit + 30 : timeframe === '4Hour' ? Math.ceil(cryptoLimit / 2) + 5 : Math.ceil(cryptoLimit / 7) + 3;
+    const start = new Date(Date.now() - daysBack * 24 * 60 * 60 * 1000).toISOString();
+    const url = `${ALPACA_DATA_URL}/v1beta3/crypto/us/bars?symbols=${encodeURIComponent(symbol)}&timeframe=${timeframe}&limit=${cryptoLimit}&start=${start}`;
     const response = await fetch(url, { headers: getHeaders() });
     
     if (!response.ok) {

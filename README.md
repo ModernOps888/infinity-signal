@@ -1,8 +1,8 @@
 <p align="center">
-  <h1 align="center">∞ Infinity Signal</h1>
+  <h1 align="center">∞ Infinity Signal v2.0</h1>
   <p align="center">
     <strong>Professional-grade multi-indicator trading signal dashboard</strong><br/>
-    15 technical indicators · 33 instruments · 4 timeframes · AI-weighted scoring
+    20 technical indicators · 33 instruments · 4 timeframes · Regime-adaptive weighted scoring
   </p>
 </p>
 
@@ -16,7 +16,7 @@
 
 <p align="center">
   <a href="#-quick-start">Quick Start</a> ·
-  <a href="#-the-15-indicator-engine">Indicators</a> ·
+  <a href="#-the-20-indicator-engine">Indicators</a> ·
   <a href="#-intelligent-scoring-system">Scoring</a> ·
   <a href="#-instruments">Instruments</a> ·
   <a href="#-features">Features</a>
@@ -26,11 +26,21 @@
 
 ## ✨ What Is This?
 
-Infinity Signal is a **real-time, multi-instrument trading signal dashboard** that analyses 33 financial instruments across 4 timeframes using a 15-indicator engine with **intelligent regime-aware weighted scoring**.
+Infinity Signal is a **real-time, multi-instrument trading signal dashboard** that analyses 33 financial instruments across 4 timeframes using a **20-indicator engine** with **intelligent regime-aware weighted scoring**, **structural divergence detection**, and **institutional flow analysis**.
 
 It is **not** an automated trader — it's a **decision support tool** that tells you what the technical indicators are saying, how confident the signal is, and what the market regime looks like, so you can make informed trading decisions.
 
 Built with **Next.js 16**, it runs entirely in your browser with server-side API routes. No database required. No cloud dependencies. Just your Alpaca API key and `npm run dev`.
+
+### v2.0 Highlights
+- **20 indicators** (up from 15) — added Supertrend, Ichimoku Cloud, CCI, Parabolic SAR, and CVD
+- **Dynamic regime detection** using percentile-based thresholds (self-calibrating per instrument)
+- **Structural RSI divergence** — scans 15-bar swing points instead of fixed lookback
+- **Institutional flow analysis** via Cumulative Volume Delta (CVD)
+- **Honest backtesting** — look-ahead bias fixed, slippage modeled, Wilson confidence intervals
+- **Risk metrics** — Sharpe Ratio, Max Drawdown, Profit Factor
+- **Animated SVG score gauge** with sweep animation and confidence ring
+- **Regime-colored badges** with gradient animations
 
 ---
 
@@ -79,214 +89,136 @@ Double-click `launch-signal.bat` — it starts the server with a 512MB memory ca
 
 ---
 
-## 🧠 The 15-Indicator Engine
+## 🧠 The 20-Indicator Engine
 
-Infinity Signal computes **15 technical indicators** from raw OHLCV (Open/High/Low/Close/Volume) price bars. Each indicator votes BUY, SELL, or NEUTRAL, and votes are **weighted by category and market regime** (see [Scoring System](#-intelligent-scoring-system)).
+Infinity Signal computes **20 technical indicators** from raw OHLCV (Open/High/Low/Close/Volume) price bars. Each indicator votes BUY, SELL, or NEUTRAL, and votes are **weighted by category and market regime** (see [Scoring System](#-intelligent-scoring-system)).
 
-### Oscillators (6 Indicators)
+### Oscillators (7 Indicators)
 
-| # | Indicator | What It Measures | BUY Signal | SELL Signal |
-|---|---|---|---|---|
-| 1 | **RSI(14)** | Momentum strength (0–100) | Below adaptive oversold threshold | Above adaptive overbought threshold |
-| 2 | **Stochastic(14,3)** | Price position relative to recent range | %K < 20 with bullish crossover (%K > %D) | %K > 80 with bearish crossover (%K < %D) |
-| 3 | **Williams %R(14)** | Overbought/oversold oscillator (-100 to 0) | Below -80 (oversold) | Above -20 (overbought) |
-| 4 | **MACD(12,26,9)** | Trend momentum via EMA convergence/divergence | Line > Signal AND Histogram > 0 | Line < Signal AND Histogram < 0 |
-| 5 | **MFI(14)** | Volume-weighted RSI (money flow) | Below 20 (extreme selling exhaustion) | Above 80 (extreme buying exhaustion) |
-| 6 | **RSI Divergence** | Price vs. RSI disagreement (reversal detector) | Price lower but RSI higher (bullish divergence) | Price higher but RSI lower (bearish divergence) |
+| # | Indicator | What It Measures | Weight | BUY Signal | SELL Signal |
+|---|---|---|---|---|---|
+| 1 | **RSI(14)** | Momentum strength (0–100) | ×1.2 | Below adaptive oversold threshold | Above adaptive overbought threshold |
+| 2 | **Stochastic(14,3)** | Price position relative to recent range | ×1.0 | %K < 20 with bullish crossover | %K > 80 with bearish crossover |
+| 3 | **Williams %R(14)** | Overbought/oversold oscillator | ×0.8 | Below -80 (oversold) | Above -20 (overbought) |
+| 4 | **MACD(12,26,9)** | Trend momentum via EMA convergence | ×1.3 | Line > Signal AND Histogram > 0 | Line < Signal AND Histogram < 0 |
+| 5 | **MFI(14)** | Volume-weighted RSI (money flow) | ×1.1 | Below 20 (selling exhaustion) | Above 80 (buying exhaustion) |
+| 6 | **RSI Divergence** | Structural swing divergence (reversal) | ×1.6 | Price lower low + RSI higher low | Price higher high + RSI lower high |
+| 7 | **CCI(20)** | Statistical deviation from mean | ×0.9 | Below -100 (oversold) | Above +100 (overbought) |
 
-#### How RSI(14) Works
-RSI (Relative Strength Index) measures the speed and magnitude of price changes over 14 periods. It oscillates between 0 and 100.
+#### How RSI Divergence Works (v2.0 — Structural)
+Unlike simple lookback divergence, v2.0 uses **structural swing detection**: it scans the last 15 bars for swing highs (higher than 2 bars on each side) and swing lows (lower than 2 bars on each side), then compares RSI at those structural pivot points to the current RSI. This eliminates false positives from noisy price action.
 
+#### How CCI(20) Works
 ```
-RSI = 100 - (100 / (1 + RS))
-RS  = Average Gain over 14 periods / Average Loss over 14 periods
-```
-
-**Adaptive thresholds** (unique to Infinity Signal): The traditional 30/70 zones shift based on the detected market regime:
-- 📈 **Trending Up**: Zones shift to 40/80 (RSI 65 in an uptrend = still bullish, not "near overbought")
-- 📉 **Trending Down**: Zones shift to 25/60 (RSI 35 in a downtrend = still bearish)
-- ↔️ **Ranging**: Standard 30/70
-
-#### How Stochastic(14,3) Works
-Measures where the current close sits relative to the high-low range over the last 14 periods.
-
-```
-%K = ((Close - Lowest Low) / (Highest High - Lowest Low)) × 100
-%D = 3-period SMA of %K
+Typical Price  = (High + Low + Close) / 3
+CCI = (TP - SMA(TP, 20)) / (0.015 × Mean Deviation)
+Mean Deviation = average(|TP[i] - SMA(TP)|) over 20 bars
 ```
 
-A crossover of %K above %D in oversold territory is a classic buy signal.
-
-#### How MACD(12,26,9) Works
-The MACD (Moving Average Convergence Divergence) tracks the relationship between two EMAs.
-
-```
-MACD Line    = EMA(12) - EMA(26)
-Signal Line  = EMA(9) of MACD Line
-Histogram    = MACD Line - Signal Line
-```
-
-When the MACD line crosses above the signal line with a positive histogram, it indicates bullish momentum acceleration.
-
-#### How MFI(14) Works
-MFI is a volume-weighted RSI. It incorporates trading volume to gauge whether money is flowing into or out of a security.
-
-```
-Typical Price = (High + Low + Close) / 3
-Money Flow    = Typical Price × Volume
-MFI           = 100 - (100 / (1 + Money Ratio))
-```
-
-Values below 20 indicate institutional selling exhaustion; above 80 indicates buying exhaustion.
-
-#### How RSI Divergence Works
-Compares the current RSI with the RSI from 5 bars ago against the corresponding price movement.
-
-- **Bullish divergence**: Price made a lower low, but RSI made a higher low → selling pressure weakening → reversal likely
-- **Bearish divergence**: Price made a higher high, but RSI made a lower high → buying pressure weakening → reversal likely
-
-This is one of the **highest-conviction signals** in the engine and receives **1.6× weight**.
+CCI measures how far price has deviated from its statistical mean. Unlike RSI, it's **unbounded** — extreme readings (±200+) indicate very strong moves that RSI would cap at 100.
 
 ---
 
 ### Moving Averages (5 Indicators)
 
-| # | Indicator | What It Measures | BUY Signal | SELL Signal |
-|---|---|---|---|---|
-| 7 | **SMA(20)** | 20-period simple moving average (short-term trend) | Price above SMA20 | Price below SMA20 |
-| 8 | **SMA(50)** | 50-period simple moving average (medium-term trend) | Price above SMA50 | Price below SMA50 |
-| 9 | **EMA(12)** | 12-period exponential moving average (fast) | Price above EMA12 | Price below EMA12 |
-| 10 | **EMA(26)** | 26-period exponential moving average (slow) | Price above EMA26 | Price below EMA26 |
-| 11 | **SMA Cross (20/50)** | Golden cross / death cross | SMA20 > SMA50 (golden cross) | SMA20 < SMA50 (death cross) |
-
-#### How SMA Works
-```
-SMA(20) = Sum of last 20 closing prices / 20
-```
-
-Price above the SMA suggests the asset is in an uptrend relative to that timeframe. The **SMA Cross (20/50)** — where the fast SMA crosses above/below the slow SMA — is one of the most widely followed trend signals in finance and receives **1.3× weight**.
-
-#### How EMA Works
-```
-EMA = (Close × k) + (Previous EMA × (1 - k))
-k   = 2 / (period + 1)
-```
-
-EMAs weight recent prices more heavily, making them more responsive to new price action than SMAs.
+| # | Indicator | What It Measures | Weight | BUY Signal | SELL Signal |
+|---|---|---|---|---|---|
+| 7 | **SMA(20)** | 20-period simple moving average | ×1.0 | Price above SMA20 | Price below SMA20 |
+| 8 | **SMA(50)** | 50-period simple moving average | ×1.1 | Price above SMA50 | Price below SMA50 |
+| 9 | **EMA(12)** | Fast exponential moving average | ×0.9 | Price above EMA12 | Price below EMA12 |
+| 10 | **EMA(26)** | Slow exponential moving average | ×0.9 | Price above EMA26 | Price below EMA26 |
+| 11 | **SMA Cross (20/50)** | Golden cross / death cross | ×1.3 | SMA20 > SMA50 | SMA20 < SMA50 |
 
 ---
 
-### Trend & Volume (4 Indicators)
+### Trend & Volume (8 Indicators)
 
-| # | Indicator | What It Measures | Role in Scoring |
-|---|---|---|---|
-| 12 | **ADX(14)** | Trend strength (0–100) | Doesn't vote — acts as a **regime classifier** and **score multiplier** |
-| 13 | **Bollinger %B** | Price position within Bollinger Bands | BUY when %B < 0 (below lower band); SELL when %B > 1 (above upper band) |
-| 14 | **OBV** | On-Balance Volume (cumulative volume flow) | BUY when OBV rising; SELL when OBV declining |
-| 15 | **VWAP** | Volume Weighted Average Price | BUY when price > VWAP (institutional buying); SELL when price < VWAP |
+| # | Indicator | What It Measures | Weight | Signal |
+|---|---|---|---|---|
+| 12 | **ADX(14)** | Trend strength (0–100) | — | Regime classifier, doesn't vote |
+| 13 | **Bollinger %B** | Price position within bands | ×1.2 | BUY < 0, SELL > 1 |
+| 14 | **OBV** | On-Balance Volume flow | ×1.0 | Rising = BUY, Falling = SELL |
+| 15 | **RVWAP(20)** | Rolling Volume Weighted Avg Price | ×0.9 | Price > VWAP = BUY |
+| 16 | **Supertrend(10,3)** | ATR-based dynamic support/resistance | ×1.2 | Direction UP = BUY |
+| 17 | **Ichimoku Cloud** | Multi-layered trend & regime detection | ×1.3 | Above cloud = BUY |
+| 18 | **Parabolic SAR** | Momentum exhaustion & reversals | ×1.0 | Price > SAR = BUY |
+| 19 | **CVD** | Cumulative Volume Delta (inst. flow) | ×1.3 | Rising = BUY |
 
-#### How ADX(14) Works
-The Average Directional Index measures trend **strength**, not direction.
-
+#### How Supertrend(10,3) Works
 ```
-+DI = (Smoothed +DM / ATR) × 100
--DI = (Smoothed -DM / ATR) × 100
-DX  = |+DI - -DI| / (+DI + -DI) × 100
-ADX = 14-period smoothed average of DX
-```
-
-| ADX Value | Interpretation |
-|---|---|
-| < 20 | Weak/no trend (ranging market) |
-| 20–25 | Moderate trend forming |
-| 25–40 | Strong trend |
-| > 40 | Extremely strong trend |
-
-ADX is the primary input for **Market Regime Detection**.
-
-#### How Bollinger Bands Work
-```
-Middle Band = SMA(20)
-Upper Band  = SMA(20) + 2 × StdDev(20)
-Lower Band  = SMA(20) - 2 × StdDev(20)
-%B          = (Price - Lower) / (Upper - Lower)
+HL2 = (High + Low) / 2
+Upper Band = HL2 + 3 × ATR(10)
+Lower Band = HL2 - 3 × ATR(10)
+Direction flips when price crosses the band
 ```
 
-%B below 0 means price has broken below the lower band (oversold extreme). %B above 1 means price has broken above the upper band (overextended).
+Supertrend provides **dynamic support/resistance** that adapts to volatility. Unlike static moving averages, it trails price with ATR-scaled distance — wider in volatile markets, tighter in calm ones.
 
-#### How OBV Works
+#### How Ichimoku Cloud Works
 ```
-If Close > Previous Close: OBV = Previous OBV + Volume
-If Close < Previous Close: OBV = Previous OBV - Volume
-If Close = Previous Close: OBV = Previous OBV
-```
-
-Rising OBV with rising price = volume confirms the move (high conviction). Falling OBV with rising price = potential weakness.
-
-#### How VWAP Works
-```
-VWAP = Cumulative(Typical Price × Volume) / Cumulative(Volume)
+Tenkan-sen    = (9-period High + 9-period Low) / 2
+Kijun-sen     = (26-period High + 26-period Low) / 2
+Senkou Span A = (Tenkan + Kijun) / 2
+Senkou Span B = (52-period High + 52-period Low) / 2
+Cloud         = area between Senkou A and Senkou B
 ```
 
-VWAP represents the average price weighted by volume — it's where institutional traders benchmark execution. Price above VWAP = net buying pressure; below = net selling pressure.
+Price above the cloud = uptrend. Below = downtrend. Inside = ranging. Cloud thickness = trend strength. This is the **gold standard** for multi-layered regime detection.
+
+#### How CVD (Cumulative Volume Delta) Works
+```
+If Close > Open: delta = +Volume (buying pressure)
+If Close < Open: delta = -Volume (selling pressure)
+CVD = cumulative sum of deltas
+```
+
+Inspired by institutional order flow analysis:
+- **Rising CVD + rising price** = genuine buying (high conviction)
+- **Falling CVD + rising price** = hollow rally (hidden selling pressure)
+
+#### How Rolling VWAP Works (v2.0 Fix)
+```
+RVWAP(20) = Sum(Typical Price × Volume, 20 bars) / Sum(Volume, 20 bars)
+```
+
+v1.0 used cumulative VWAP from bar 0, making the value dependent on how many bars were fetched. v2.0 uses a **20-period rolling window**, giving a stable, meaningful value regardless of data length.
 
 ---
 
 ## ⚡ Intelligent Scoring System
 
-### Market Regime Detection
+### Market Regime Detection (v2.0 — Percentile-Based)
 
-Before scoring any indicators, the engine classifies the current market into one of 5 regimes:
+Before scoring, the engine classifies the market into 5 regimes using **dynamic percentile thresholds** (v2.0). Instead of hardcoded values, it computes where current ATR and Bollinger bandwidth sit relative to their last 100 readings:
 
-| Regime | Detection | Effect on Scoring |
+| Regime | Detection (v2.0) | Effect on Scoring |
 |---|---|---|
-| 📈 **Trending Up** | ADX > 25, Price > SMA50 | MAs ×1.4, Oscillators ×0.7 |
-| 📉 **Trending Down** | ADX > 25, Price < SMA50 | MAs ×1.4, Oscillators ×0.7 |
-| ↔️ **Ranging** | ADX < 20 | Oscillators ×1.4, MAs ×0.7 |
-| ⚡ **Volatile** | Wide BB bandwidth or high ATR/price | All ×0.8, stricter confidence |
-| 💥 **Breakout** | ADX 20–35 + tight BB squeeze | Trend ×1.5, MAs ×1.3 |
+| 📈 **Trending Up** | ADX > 25, Price > SMA50, SMA20 > SMA50, SMA50 slope > 0 | MAs ×1.4, Oscillators ×0.7 |
+| 📉 **Trending Down** | ADX > 25, Price < SMA50, SMA20 < SMA50, SMA50 slope < 0 | MAs ×1.4, Oscillators ×0.7 |
+| ↔️ **Ranging** | Default when no strong trend detected | Oscillators ×1.4, MAs ×0.7 |
+| ⚡ **Volatile** | ATR in top 10th percentile of last 100 bars | All ×0.8, stricter confidence |
+| 💥 **Breakout** | Bandwidth in bottom 10th percentile AND ADX > 20 | Trend ×1.5, MAs ×1.3 |
 
-**Why this matters**: RSI showing "overbought" in a strong uptrend is not a sell signal — it's just confirmation of strength. By detecting the regime first, the engine knows which indicators to trust.
+**v2.0 improvements:**
+- **Self-calibrating**: A 4% ATR is normal for crypto but extreme for SPY — percentile ranking handles this automatically
+- **MA alignment**: Trending regimes now require SMA20 > SMA50 AND positive slope, preventing false trend detection
+- **Confidence tightening**: Ranging AND volatile regimes use stricter confidence thresholds
 
 ### Weighted Voting
-
-Each indicator's vote is **weighted** rather than counted equally:
 
 ```
 Score = ((BuyWeight - SellWeight) / TotalWeight) × 100 × ADX_Multiplier
 ```
 
-| Signal | Weight Modifier | Rationale |
+### Confidence & Signal Thresholds (v2.0)
+
+| Score Range | Direction | Meaning |
 |---|---|---|
-| RSI Divergence | ×1.6 | Highest-conviction reversal signal |
-| MACD | ×1.3 | Proven reliability across all market types |
-| SMA Cross (Golden/Death) | ×1.3 | High-impact, widely followed signal |
-| SMA(50) | ×1.1 | Longer-term = more reliable |
-| Williams %R | ×0.8 | Lower standalone reliability |
-| Neutral votes | ×0.2–0.5 | Prevents neutrals from diluting real signals |
+| ±60+ | **STRONG BUY/SELL** | Overwhelming indicator alignment |
+| ±25–60 | **BUY/SELL** | Clear directional consensus |
+| -25 to +25 | **NEUTRAL** | No clear edge — stay flat |
 
-### Confidence Levels
-
-| Score Range | Label | Meaning |
-|---|---|---|
-| ±60+ | **HIGH** | Strong indicator alignment — high conviction |
-| ±30–60 | **MEDIUM** | Moderate consensus — some disagreement |
-| 0–30 | **LOW** | Indicators split — no clear edge |
-
-In **Volatile** regime, thresholds tighten to ±70 (HIGH) and ±40 (MEDIUM).
-
-### Multi-Timeframe Confluence
-
-Infinity Signal analyses each instrument across 4 timeframes simultaneously and computes a **weighted master score**:
-
-| Timeframe | Weight | Rationale |
-|---|---|---|
-| 1 Day | 40% | Dominant trend — highest weight |
-| 4 Hour | 30% | Swing trend |
-| 1 Hour | 20% | Intraday direction |
-| 15 Min | 10% | Noise-prone, lowest weight |
-
-When 3+ timeframes agree on direction, the confluence label shows **STRONG**. This eliminates false signals that appear on only one timeframe.
+In **Volatile/Ranging** regimes, confidence thresholds tighten further.
 
 ---
 
@@ -310,27 +242,40 @@ When 3+ timeframes agree on direction, the confluence label shows **STRONG**. Th
 
 ### Dashboard
 - **Real-time pricing** with 30-second auto-refresh
-- **Sparkline charts** (lazy-loaded) showing 20-day price trends
-- **Semi-circular gauge** with animated needle showing signal strength
+- **Sparkline charts** (stagger-loaded) showing 20-day price trends
+- **Animated SVG score gauge** with sweep needle and confidence ring
+- **Regime-colored badges** with animated gradient backgrounds
 - **Buy/Sell/Neutral signal bar** with indicator counts
 - **Keyboard navigation**: ↑↓ browse instruments, S scan all, 1–4 switch timeframes
 
 ### Analysis
-- **15-indicator breakdown** grouped by Oscillators, Moving Averages, and Trend
+- **20-indicator breakdown** grouped by Oscillators, Moving Averages, and Trend
+- **Indicator weight badges** (★★★ system) showing importance tier
+- **CVD flow highlighting** — institutional buying/selling pressure visualization
 - **Rich analyst summary** with 7 sections: Headline, Momentum, Trend Structure, VWAP, Volume, Key Levels, Risks, and Trading Bias
-- **ATR-based stop-loss and target suggestions** in the trading bias section
-- **Signal backtest verification** with hit rate, expected value, and confidence grades (A+ to D)
+- **ATR-based stop-loss and target suggestions**
+
+### Signal Backtesting (v2.0 — Honest)
+- **Look-ahead bias eliminated** — stops checked before targets
+- **0.1% slippage** modeled on all entries
+- **Confidence filter** — only MEDIUM/HIGH confidence signals tested
+- **Sharpe Ratio** — risk-adjusted return metric
+- **Max Drawdown** — largest peak-to-trough equity decline
+- **Profit Factor** — total wins / total losses
+- **95% Wilson Confidence Interval** on hit rates
+- **Grade system** A+ to D based on verified performance
 
 ### Scan All
 - **One-click heatmap scan** of all 33 instruments
+- **Regime badges** on each instrument in the scan grid
 - **Batched requests** (4 at a time with 300ms gaps) to respect rate limits
 - **Color-coded signal grid** for instant visual overview
 
 ### Performance
 - **512MB memory cap** to prevent runaway memory usage
-- **Lazy-loaded sparklines** using IntersectionObserver
+- **Stagger-loaded sparklines** with index-based delays
 - **SWR deduplication** with 15–60 second windows
-- **Error retry limits** (max 2 retries with 10–15s backoff)
+- **500-bar data window** for accurate long-period indicator computation
 
 ---
 
@@ -344,7 +289,7 @@ infinity-signal/
 │   │   ├── globals.css           # Design system (animations, glass utilities)
 │   │   └── api/
 │   │       ├── analysis/route.ts # → indicators.ts → predictions.ts → JSON
-│   │       ├── backtest/route.ts # Rolling signal verification
+│   │       ├── backtest/route.ts # Rolling signal verification + risk metrics
 │   │       ├── bars/route.ts     # OHLCV price bar data
 │   │       ├── quote/route.ts    # Latest price + change
 │   │       └── search/route.ts   # Instrument search
@@ -352,9 +297,10 @@ infinity-signal/
 │   │   ├── useAnalysis.ts        # SWR hook for analysis (120s refresh)
 │   │   └── useQuote.ts           # SWR hook for quotes (30s refresh)
 │   └── lib/
-│       ├── alpaca.ts             # Alpaca API client (bars, crypto bars)
-│       ├── indicators.ts         # 15 technical indicator calculations
+│       ├── alpaca.ts             # Alpaca API client (stocks + crypto bars)
+│       ├── indicators.ts         # 20 technical indicator calculations
 │       ├── predictions.ts        # Regime detection, weighted scoring, summaries
+│       ├── backtest.ts           # Rolling backtest with Sharpe, drawdown, CI
 │       └── types.ts              # TypeScript types, watchlist, 33 instruments
 ├── .env.example                  # API key template (copy to .env.local)
 ├── launch-signal.bat             # Windows one-click launcher
@@ -364,12 +310,12 @@ infinity-signal/
 ### Data Flow
 
 ```
-Alpaca API (OHLCV bars)
-    → indicators.ts (compute 15 indicators from raw bars)
-    → predictions.ts (detect regime → weight votes → score → generate summary)
+Alpaca API (500 OHLCV bars)
+    → indicators.ts (compute 20 indicators from raw bars)
+    → predictions.ts (detect regime via percentiles → weight votes → score → summary)
     → /api/analysis (JSON response)
     → useAnalysis hook (SWR with 120s refresh)
-    → Dashboard UI (gauge, breakdown, summary, heatmap)
+    → Dashboard UI (gauge, breakdown, summary, regime badges, heatmap)
 ```
 
 ---
@@ -386,6 +332,8 @@ Alpaca API (OHLCV bars)
 ## ⚠️ Disclaimer
 
 Infinity Signal is a **technical analysis tool for educational and informational purposes only**. It is not financial advice. Trading involves risk, and past indicator performance does not guarantee future results. Always do your own research and consult a qualified financial advisor before making trading decisions.
+
+The backtesting metrics (hit rate, Sharpe ratio, etc.) are computed on historical data and do not predict future performance. Backtest results include 0.1% slippage and pessimistic stop evaluation, but real-world trading involves additional costs (commissions, spread, market impact) not modeled here.
 
 ---
 
