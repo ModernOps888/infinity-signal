@@ -195,14 +195,17 @@ function WatchlistRow({ instrument, isSelected, onClick, index = 0 }: { instrume
 // ══════════════════════════════════════════════════════════════════════════════
 // Gauge — with animated needle + gradient zones + glow
 // ══════════════════════════════════════════════════════════════════════════════
-function Gauge({ score }: { score: number }) {
+function Gauge({ score, confidence }: { score: number; confidence?: string }) {
   const arcLen = Math.PI * 100;
   const pct    = Math.max(0, Math.min(1, (score + 100) / 200));
   const offset = arcLen * (1 - pct);
-  const color  = score > 40 ? C.green : score > 10 ? '#86efac' : score > -10 ? C.amber : score > -40 ? '#fb923c' : C.red;
+  const color  = score > 40 ? '#10b981' : score > 10 ? '#86efac' : score > -10 ? '#94a3b8' : score > -40 ? '#fb923c' : '#991b1b';
   const label  = Math.abs(score) < 0.5 ? '0' : (score > 0 ? '+' : '') + Math.round(score);
   const needleAngle = (score / 100) * 90;
   const isStrong = Math.abs(score) > 50;
+
+  const ringWidth = confidence === 'HIGH' ? 8 : confidence === 'MEDIUM' ? 4 : confidence === 'LOW' ? 2 : 0;
+  const ringColor = confidence === 'HIGH' ? C.green : confidence === 'MEDIUM' ? C.amber : C.text4;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', position: 'relative' }}>
@@ -215,7 +218,10 @@ function Gauge({ score }: { score: number }) {
           pointerEvents: 'none',
         }} />
       )}
-      <svg viewBox="0 0 260 155" style={{ width: 230, height: 'auto' }}>
+      <svg viewBox="-20 -20 300 195" style={{ width: 230, height: 'auto', ['--target-angle' as string]: `${needleAngle}deg` }}>
+        {ringWidth > 0 && (
+           <path d="M 10 130 A 120 120 0 0 1 250 130" fill="none" stroke={`${ringColor}40`} strokeWidth={ringWidth} strokeLinecap="round" />
+        )}
         {/* Track */}
         <path d="M 30 130 A 100 100 0 0 1 230 130" fill="none" stroke="rgba(255,255,255,0.04)" strokeWidth={20} strokeLinecap="round" />
         {/* Zone markers */}
@@ -230,8 +236,7 @@ function Gauge({ score }: { score: number }) {
         />
         {/* Needle */}
         <line x1="130" y1="130" x2="130" y2="50" stroke={C.text1} strokeWidth={2.5} strokeLinecap="round"
-          className="gauge-needle"
-          style={{ transform: `rotate(${needleAngle}deg)` }}
+          style={{ transformOrigin: '130px 130px', animation: 'gauge-sweep 1.4s cubic-bezier(0.34, 1.56, 0.64, 1) forwards' }}
         />
         {/* Center dot */}
         <circle cx="130" cy="130" r="5" fill={color} style={{ filter: `drop-shadow(0 0 4px ${color})` }} />
@@ -263,6 +268,13 @@ function IndicatorRow({ ind }: { ind: IndicatorSignal }) {
   // Compute range bar fill percentage
   const fillPct = ind.signal === 'BUY' ? 72 : ind.signal === 'SELL' ? 72 : 50;
   const fillColor = signalColor(ind.signal);
+  const dotColor = ind.signal.includes('BUY') ? C.green : ind.signal.includes('SELL') ? C.red : C.text4;
+
+  const w = (ind as any).weight ?? 1;
+  const stars = w >= 1.3 ? '★★★' : w >= 1.0 ? '★★' : '★';
+
+  const isCVD = ind.name.toUpperCase().includes('CVD') || ind.name.toUpperCase().includes('VOLUME DELTA');
+  const cvdColor = ind.signal.includes('BUY') ? C.green : ind.signal.includes('SELL') ? C.red : C.text4;
 
   return (
     <div style={{ padding: '7px 10px', borderRadius: 10, marginBottom: 2, transition: 'background 150ms' }}
@@ -270,11 +282,20 @@ function IndicatorRow({ ind }: { ind: IndicatorSignal }) {
       onMouseLeave={e => (e.currentTarget as HTMLElement).style.background = 'transparent'}
     >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <div style={{ minWidth: 0, flex: 1 }}>
-          <span style={{ fontSize: 12, color: C.text2 }}>{ind.name}</span>
-          {ind.description && (
-            <span style={{ fontSize: 9, color: C.text4, marginLeft: 6 }}>{ind.description}</span>
-          )}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 }}>
+          <span style={{ width: 6, height: 6, borderRadius: '50%', background: dotColor, boxShadow: `0 0 6px ${dotColor}80` }} />
+          <div>
+            <span style={{ fontSize: 12, color: isCVD ? cvdColor : C.text2, fontWeight: isCVD ? 700 : 400 }}>{ind.name}</span>
+            {isCVD && (
+              <span style={{ fontSize: 10, marginLeft: 6 }} title={ind.signal.includes('BUY') ? 'Institutional flow: Buying' : 'Hidden selling pressure'}>
+                {ind.signal.includes('BUY') ? '📊' : '📉'}
+              </span>
+            )}
+            {ind.description && (
+              <span style={{ fontSize: 9, color: C.text4, marginLeft: 6 }}>{ind.description}</span>
+            )}
+            <span style={{ fontSize: 9, color: C.amber, marginLeft: 6, letterSpacing: '0.1em' }} title={`Weight: ${w.toFixed(2)}x`}>{stars}</span>
+          </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
           <span style={{ fontFamily: 'var(--font-mono), monospace', fontSize: 12, fontWeight: 600, color: C.text1, minWidth: 56, textAlign: 'right' }}>{val}</span>
@@ -291,9 +312,15 @@ function IndicatorRow({ ind }: { ind: IndicatorSignal }) {
 
 function IndicatorGroup({ title, items }: { title: string; items: IndicatorSignal[] }) {
   if (!items?.length) return null;
+  const buyCount = items.filter(i => i.signal.includes('BUY')).length;
+  const sellCount = items.filter(i => i.signal.includes('SELL')).length;
+  const neutralCount = items.length - buyCount - sellCount;
+
   return (
     <div style={{ marginBottom: 18 }}>
-      <div style={{ fontSize: 10, fontWeight: 700, color: C.text4, textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 6, paddingLeft: 10, borderLeft: `2px solid ${C.violet}40` }}>{title}</div>
+      <div style={{ fontSize: 10, fontWeight: 700, color: C.text4, textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 6, paddingLeft: 10, borderLeft: `2px solid ${C.violet}40` }}>
+        {title} <span style={{ textTransform: 'none', color: C.text4, fontWeight: 600 }}>({buyCount} Buy / {sellCount} Sell / {neutralCount} Neutral)</span>
+      </div>
       {items.map((ind, i) => <IndicatorRow key={i} ind={ind} />)}
     </div>
   );
@@ -404,6 +431,8 @@ function BacktestPanel({ symbol, tf }: { symbol: string; tf: Timeframe }) {
   const grade = bt.hitRate > 65 ? 'A+' : bt.hitRate > 55 ? 'A' : bt.hitRate > 45 ? 'B' : bt.hitRate > 35 ? 'C' : 'D';
   const gradeColor = bt.hitRate > 55 ? C.green : bt.hitRate > 45 ? C.amber : C.red;
 
+  const sharpeColor = bt.sharpeRatio > 2.0 ? '#86efac' : bt.sharpeRatio > 1.0 ? C.green : C.red;
+
   return (
     <div className="fade-in fade-in-d3" style={{ ...GLASS, padding: '20px 24px' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
@@ -418,29 +447,57 @@ function BacktestPanel({ symbol, tf }: { symbol: string; tf: Timeframe }) {
       </div>
 
       <div style={{ display: 'flex', justifyContent: 'space-around', marginBottom: 18 }}>
-        <CircularProgress value={bt.hitRate} color={bt.hitRate > 55 ? C.green : bt.hitRate > 45 ? C.amber : C.red} label="Hit Rate" />
+        <div style={{ position: 'relative' }}>
+          <CircularProgress value={bt.hitRate} color={bt.hitRate > 55 ? C.green : bt.hitRate > 45 ? C.amber : C.red} label="Hit Rate" />
+          {bt.confidenceInterval && (
+            <div style={{ position: 'absolute', bottom: -12, left: 0, right: 0, textAlign: 'center', fontSize: 8, color: C.text4, whiteSpace: 'nowrap' }}>
+              CI: {bt.confidenceInterval.lower.toFixed(1)}% - {bt.confidenceInterval.upper.toFixed(1)}%
+            </div>
+          )}
+        </div>
         <CircularProgress value={bt.buyHitRate} color={bt.buyHitRate > 55 ? C.green : bt.buyHitRate > 45 ? C.amber : C.red} label="Buy Accuracy" />
         <CircularProgress value={bt.sellHitRate} color={bt.sellHitRate > 55 ? C.green : bt.sellHitRate > 45 ? C.amber : C.red} label="Sell Accuracy" />
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 16px', background: 'rgba(255,255,255,0.02)', borderRadius: 10 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 16px', background: 'rgba(255,255,255,0.02)', borderRadius: 10, gap: 10 }}>
         <div>
-          <div style={{ fontSize: 9, color: C.text4, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.08em' }}>Expected Value</div>
-          <div style={{ fontFamily: 'var(--font-mono), monospace', fontSize: 24, fontWeight: 800, color: bt.expectedValue > 0 ? C.green : bt.expectedValue > -0.1 ? C.amber : C.red }}>
-            {bt.expectedValue > 0 ? '+' : ''}{bt.expectedValue.toFixed(3)}%
+          <div style={{ fontSize: 9, color: C.text4, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.08em' }}>Exp Value</div>
+          <div style={{ fontFamily: 'var(--font-mono), monospace', fontSize: 16, fontWeight: 800, color: bt.expectedValue > 0 ? C.green : bt.expectedValue > -0.1 ? C.amber : C.red }}>
+            {bt.expectedValue > 0 ? '+' : ''}{bt.expectedValue.toFixed(2)}%
           </div>
         </div>
-        <div style={{ textAlign: 'right' }}>
-          <div style={{ fontSize: 9, color: C.text4, fontWeight: 600, textTransform: 'uppercase' }}>Avg Bars to Target</div>
-          <div style={{ fontFamily: 'var(--font-mono), monospace', fontSize: 18, fontWeight: 700, color: C.text2 }}>{bt.avgBarsToTarget.toFixed(0)}</div>
-        </div>
-        <div style={{ textAlign: 'right' }}>
-          <div style={{ fontSize: 9, color: C.text4, fontWeight: 600, textTransform: 'uppercase' }}>Buy / Sell</div>
-          <div style={{ fontFamily: 'var(--font-mono), monospace', fontSize: 14, fontWeight: 700 }}>
-            <span style={{ color: C.green }}>{bt.buySignals}</span>
-            <span style={{ color: C.text4 }}> / </span>
-            <span style={{ color: C.red }}>{bt.sellSignals}</span>
+        {bt.sharpeRatio !== undefined && (
+          <div>
+            <div style={{ fontSize: 9, color: C.text4, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.08em' }}>Sharpe</div>
+            <div style={{ fontFamily: 'var(--font-mono), monospace', fontSize: 16, fontWeight: 800, color: sharpeColor }}>
+              {bt.sharpeRatio.toFixed(2)}
+            </div>
           </div>
+        )}
+        {bt.profitFactor !== undefined && (
+          <div>
+            <div style={{ fontSize: 9, color: C.text4, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.08em' }}>Profit Factor</div>
+            <div style={{ fontFamily: 'var(--font-mono), monospace', fontSize: 16, fontWeight: 800, color: bt.profitFactor > 1 ? C.green : C.red }}>
+              {bt.profitFactor.toFixed(2)}
+            </div>
+          </div>
+        )}
+        {bt.maxDrawdown !== undefined && (
+          <div>
+            <div style={{ fontSize: 9, color: C.text4, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.08em' }}>Max DD</div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <div style={{ fontFamily: 'var(--font-mono), monospace', fontSize: 14, fontWeight: 800, color: C.red }}>
+                {bt.maxDrawdown.toFixed(1)}%
+              </div>
+              <div style={{ width: 30, height: 4, background: 'rgba(255,255,255,0.1)', borderRadius: 2, overflow: 'hidden' }}>
+                <div style={{ width: `${Math.min(100, bt.maxDrawdown)}%`, height: '100%', background: C.red }} />
+              </div>
+            </div>
+          </div>
+        )}
+        <div style={{ textAlign: 'right' }}>
+          <div style={{ fontSize: 9, color: C.text4, fontWeight: 600, textTransform: 'uppercase' }}>Avg Bars</div>
+          <div style={{ fontFamily: 'var(--font-mono), monospace', fontSize: 16, fontWeight: 700, color: C.text2 }}>{bt.avgBarsToTarget.toFixed(0)}</div>
         </div>
       </div>
     </div>
@@ -654,9 +711,25 @@ function ScanAllHeatmap({ onSelect, onClose }: { onSelect: (s: string) => void; 
                       <div style={{ fontSize: 16, color, marginBottom: 2 }}>
                         {a.direction.includes('BUY') ? '▲' : a.direction.includes('SELL') ? '▼' : '◆'}
                       </div>
-                      <div style={{ fontFamily: 'var(--font-mono), monospace', fontSize: 14, fontWeight: 800, color }}>
+                      <div style={{ fontFamily: 'var(--font-mono), monospace', fontSize: 14, fontWeight: 800, color, marginBottom: 4 }}>
                         {a.score > 0 ? '+' : ''}{a.score.toFixed(0)}
                       </div>
+                      {a.regime && (() => {
+                        const r = a.regime;
+                        const isUp = r === 'TRENDING_UP';
+                        const isDown = r === 'TRENDING_DOWN';
+                        const isRanging = r === 'RANGING';
+                        const isVolatile = r === 'VOLATILE';
+                        return (
+                          <div style={{
+                            display: 'inline-block', fontSize: 8, fontWeight: 700, padding: '2px 6px', borderRadius: 4,
+                            background: isUp ? `${C.green}20` : isDown ? `${C.red}20` : isRanging ? '#64748b30' : isVolatile ? `${C.amber}20` : `${C.cyan}20`,
+                            color: isUp ? C.green : isDown ? C.red : isRanging ? '#94a3b8' : isVolatile ? C.amber : C.cyan,
+                          }}>
+                            {isUp ? '📈 UP' : isDown ? '📉 DOWN' : isRanging ? '↔️ RNG' : isVolatile ? '⚡ VOL' : '💥 BRK'}
+                          </div>
+                        );
+                      })()}
                     </>
                   ) : (
                     <div className="skeleton" style={{ height: 32, margin: '4px 0' }} />
@@ -760,26 +833,52 @@ function InstrumentDetail({ symbol }: { symbol: string }) {
               <div className="fade-in" style={{ ...GLASS, padding: '20px' }}>
               <div style={{ fontSize: 11, fontWeight: 700, color: C.text3, textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 14, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <span>Prediction</span>
-                  {analysis.regime && (
-                    <span style={{
-                      fontSize: 9, fontWeight: 600, padding: '2px 8px', borderRadius: 6, textTransform: 'none', letterSpacing: 0,
-                      background: analysis.regime.startsWith('TRENDING') ? `${C.cyan}15` : analysis.regime === 'RANGING' ? `${C.amber}15` : analysis.regime === 'VOLATILE' ? `${C.red}15` : `${C.violet}15`,
-                      color: analysis.regime.startsWith('TRENDING') ? C.cyan : analysis.regime === 'RANGING' ? C.amber : analysis.regime === 'VOLATILE' ? C.red : C.violet,
-                      border: `1px solid ${analysis.regime.startsWith('TRENDING') ? C.cyan : analysis.regime === 'RANGING' ? C.amber : analysis.regime === 'VOLATILE' ? C.red : C.violet}30`,
-                    }}>
-                      {analysis.regime === 'TRENDING_UP' ? '📈 Trending Up' : analysis.regime === 'TRENDING_DOWN' ? '📉 Trending Down' : analysis.regime === 'RANGING' ? '↔️ Ranging' : analysis.regime === 'VOLATILE' ? '⚡ Volatile' : '💥 Breakout'}
-                    </span>
-                  )}
+                  {analysis.regime && (() => {
+                    const r = analysis.regime;
+                    const isUp = r === 'TRENDING_UP';
+                    const isDown = r === 'TRENDING_DOWN';
+                    const isRanging = r === 'RANGING';
+                    const isVolatile = r === 'VOLATILE';
+                    
+                    const adx = analysis.trend?.find((i: any) => i.name.includes('ADX'))?.value;
+                    const adxText = typeof adx === 'number' ? ` (ADX ${adx.toFixed(1)})` : '';
+                    
+                    let bg = '';
+                    let anim = '';
+                    let col = '';
+                    if (isUp) { bg = `linear-gradient(135deg, ${C.green}40, transparent)`; anim = 'regime-up 3s ease infinite'; col = C.green; }
+                    else if (isDown) { bg = `linear-gradient(135deg, ${C.red}40, transparent)`; anim = 'regime-down 3s ease infinite'; col = C.red; }
+                    else if (isRanging) { bg = `linear-gradient(90deg, #64748b40, transparent)`; anim = 'regime-ranging 4s ease-in-out infinite'; col = '#94a3b8'; }
+                    else if (isVolatile) { bg = `linear-gradient(135deg, ${C.amber}50, transparent)`; anim = 'regime-pulse 2s infinite'; col = C.amber; }
+                    else { bg = `linear-gradient(135deg, ${C.cyan}50, transparent)`; anim = 'regime-lightning 2s infinite'; col = C.cyan; }
+                    
+                    return (
+                      <span style={{
+                        display: 'inline-flex', alignItems: 'center', gap: 4,
+                        fontSize: 10, fontWeight: 700, padding: '4px 10px', borderRadius: 8, textTransform: 'none', letterSpacing: 0,
+                        background: bg, backgroundSize: '200% 200%',
+                        animation: anim,
+                        color: '#fff',
+                        border: `1px solid ${col}60`,
+                        boxShadow: `0 0 10px ${col}30`,
+                      }}>
+                        {isUp ? '📈 Trending Up' : isDown ? '📉 Trending Down' : isRanging ? '↔️ Ranging' : isVolatile ? '⚡ Volatile' : '💥 Breakout'}
+                        {adxText && <span style={{ opacity: 0.8, fontWeight: 600, fontSize: 9 }}>{adxText}</span>}
+                      </span>
+                    );
+                  })()}
                 </div>
                 <DirectionBanner direction={analysis.direction} score={analysis.score} confidence={analysis.confidence} />
                 <div style={{ display: 'flex', justifyContent: 'center', margin: '4px 0' }}>
-                  <Gauge score={analysis.score} />
+                  <Gauge score={analysis.score} confidence={analysis.confidence} />
                 </div>
                 <SignalBar buyCount={analysis.buyCount} neutralCount={analysis.neutralCount} sellCount={analysis.sellCount} />
               </div>
 
               <div className="fade-in fade-in-d1" style={{ ...GLASS, padding: '20px', maxHeight: 440, overflowY: 'auto' }}>
-                <div style={{ fontSize: 11, fontWeight: 700, color: C.text3, textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 14 }}>Indicator Breakdown</div>
+                <div style={{ fontSize: 11, fontWeight: 700, color: C.text3, textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 14 }}>
+                  Indicator Breakdown <span style={{ textTransform: 'none', color: C.text4, fontWeight: 600 }}>({analysis.totalIndicators ?? 20} indicators)</span>
+                </div>
                 <IndicatorGroup title="Oscillators"     items={analysis.oscillators} />
                 <IndicatorGroup title="Moving Averages" items={analysis.movingAverages} />
                 <IndicatorGroup title="Trend"           items={analysis.trend} />

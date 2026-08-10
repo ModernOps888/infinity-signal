@@ -17,6 +17,10 @@ export interface BacktestResult {
   avgBarsToTarget: number;
   expectedValue: number;
   backtestPeriod: { from: string; to: string };
+  sharpeRatio: number;
+  maxDrawdown: number;
+  profitFactor: number;
+  confidenceInterval: { lower: number; upper: number };
 }
 
 /**
@@ -45,16 +49,24 @@ export function runBacktest(
   let wins = 0;
   let losses = 0;
 
-  // Slide the window forward, stepping by 5 bars to avoid over-counting
-  for (let i = windowSize; i < bars.length - forwardBars; i += 5) {
+  let cumulativeEquity = 1.0;
+  let peakEquity = 1.0;
+  let maxDrawdown = 0;
+  const returns: number[] = [];
+  let totalWinDollar = 0;
+  let totalLossDollar = 0;
+
+  // Slide the window forward, stepping by 3 bars to avoid over-counting
+  for (let i = windowSize; i < bars.length - forwardBars; i += 3) {
     const windowBars = bars.slice(i - windowSize, i);
     const futureBars = bars.slice(i, i + forwardBars);
 
     const indicators = computeAllIndicators(windowBars);
     const prediction = generatePrediction(symbol, timeframe, indicators, instrumentType);
 
-    // Only count directional signals (BUY/SELL/STRONG_BUY/STRONG_SELL)
+    // Only count directional signals with at least MEDIUM confidence
     if (prediction.direction === 'NEUTRAL') continue;
+    if (prediction.confidence === 'LOW') continue;
 
     const isBuy = prediction.direction.includes('BUY');
     totalSignals++;
@@ -63,11 +75,14 @@ export function runBacktest(
 
     const entryPrice = windowBars[windowBars.length - 1].close;
     const atr = isNaN(indicators.atr) ? entryPrice * 0.02 : indicators.atr;
-    const targetDistance = atr * 2;
-    const stopDistance = atr * 1.5;
+    const targetDistance = atr * 1.5;
+    const stopDistance = atr * 1.0;
 
-    const targetPrice = isBuy ? entryPrice + targetDistance : entryPrice - targetDistance;
-    const stopPrice = isBuy ? entryPrice - stopDistance : entryPrice + stopDistance;
+    const slippage = entryPrice * 0.001;
+    const adjustedEntry = isBuy ? entryPrice + slippage : entryPrice - slippage;
+
+    const targetPrice = isBuy ? adjustedEntry + targetDistance : adjustedEntry - targetDistance;
+    const stopPrice = isBuy ? adjustedEntry - stopDistance : adjustedEntry + stopDistance;
 
     let hit = false;
     let barsToTarget = forwardBars;
@@ -76,24 +91,24 @@ export function runBacktest(
       const bar = futureBars[j];
 
       if (isBuy) {
-        if (bar.high >= targetPrice) {
-          hit = true;
-          barsToTarget = j + 1;
-          break;
-        }
         if (bar.low <= stopPrice) {
           hit = false;
           barsToTarget = j + 1;
           break;
         }
-      } else {
-        if (bar.low <= targetPrice) {
+        if (bar.high >= targetPrice) {
           hit = true;
           barsToTarget = j + 1;
           break;
         }
+      } else {
         if (bar.high >= stopPrice) {
           hit = false;
+          barsToTarget = j + 1;
+          break;
+        }
+        if (bar.low <= targetPrice) {
+          hit = true;
           barsToTarget = j + 1;
           break;
         }
@@ -105,13 +120,29 @@ export function runBacktest(
       if (isBuy) buyHits++;
       else sellHits++;
       totalBarsToTarget += barsToTarget;
+      
+      const tradeRet = targetDistance / adjustedEntry;
+      returns.push(tradeRet);
+      cumulativeEquity *= (1 + tradeRet);
+      totalWinDollar += targetDistance;
+      
       totalWinPct += (targetDistance / entryPrice) * 100;
       wins++;
     } else {
       misses++;
+      
+      const tradeRet = -stopDistance / adjustedEntry;
+      returns.push(tradeRet);
+      cumulativeEquity *= (1 + tradeRet);
+      totalLossDollar += stopDistance;
+      
       totalLossPct += (stopDistance / entryPrice) * 100;
       losses++;
     }
+
+    if (cumulativeEquity > peakEquity) peakEquity = cumulativeEquity;
+    const drawdown = (peakEquity - cumulativeEquity) / peakEquity;
+    if (drawdown > maxDrawdown) maxDrawdown = drawdown;
   }
 
   const hitRate = totalSignals > 0 ? (hits / totalSignals) * 100 : 0;
@@ -122,6 +153,26 @@ export function runBacktest(
   const avgWin = wins > 0 ? totalWinPct / wins : 0;
   const avgLoss = losses > 0 ? totalLossPct / losses : 0;
   const expectedValue = (hitRate / 100) * avgWin - ((100 - hitRate) / 100) * avgLoss;
+
+  const avgReturn = returns.length > 0 ? returns.reduce((a,b)=>a+b, 0) / returns.length : 0;
+  const stdDev = returns.length > 1 ? Math.sqrt(returns.reduce((a,b)=>a+Math.pow(b-avgReturn, 2), 0) / (returns.length - 1)) : 0;
+  const years = bars.length > 0 ? (new Date(bars[bars.length-1].timestamp).getTime() - new Date(bars[0].timestamp).getTime()) / (365.25 * 24 * 60 * 60 * 1000) : 0;
+  const tradesPerYear = years > 0 ? returns.length / years : 0;
+  const sharpeRatio = stdDev === 0 ? 0 : (avgReturn / stdDev) * Math.sqrt(tradesPerYear);
+
+  const profitFactor = totalLossDollar > 0 ? totalWinDollar / totalLossDollar : totalWinDollar > 0 ? 999 : 0;
+
+  const n = totalSignals;
+  const p = n > 0 ? hits / n : 0;
+  const z = 1.96;
+  let lower = 0, upper = 0;
+  if (n > 0) {
+    const denom = 1 + (z*z)/n;
+    const term1 = p + (z*z)/(2*n);
+    const term2 = z * Math.sqrt((p*(1-p))/n + (z*z)/(4*n*n));
+    lower = (term1 - term2) / denom;
+    upper = (term1 + term2) / denom;
+  }
 
   return {
     symbol,
@@ -140,5 +191,12 @@ export function runBacktest(
       from: bars.length > 0 ? bars[0].timestamp : '',
       to: bars.length > 0 ? bars[bars.length - 1].timestamp : '',
     },
+    sharpeRatio: Math.round(sharpeRatio * 100) / 100,
+    maxDrawdown: Math.round(maxDrawdown * 100) / 100,
+    profitFactor: Math.round(profitFactor * 100) / 100,
+    confidenceInterval: {
+      lower: Math.round(lower * 10000) / 100,
+      upper: Math.round(upper * 10000) / 100
+    }
   };
 }

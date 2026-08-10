@@ -7,29 +7,30 @@ type Signal = 'BUY' | 'SELL' | 'NEUTRAL';
 // ══════════════════════════════════════════════════════════════════════════════
 // P0 Enhancement #3: Market Regime Detection
 // ══════════════════════════════════════════════════════════════════════════════
-function detectRegime(
-  adx: number,
-  percentB: number,
-  price: number,
-  sma50: number,
-  bb: { upper: number; lower: number; middle: number },
-  atr: number,
-): MarketRegime {
+function percentileRank(value: number, history: number[]): number {
+  const valid = history.filter(v => !isNaN(v));
+  if (valid.length === 0) return 50;
+  const below = valid.filter(v => v < value).length;
+  return (below / valid.length) * 100;
+}
+
+function detectRegime(indicators: AllIndicators): MarketRegime {
+  const adx = isNaN(indicators.adx.adx) ? 20 : indicators.adx.adx;
+  const bb = indicators.bollingerBands;
+  const price = indicators.currentPrice;
+  const atr = isNaN(indicators.atr) ? price * 0.015 : indicators.atr;
+  const sma20 = isNaN(indicators.sma20) ? price : indicators.sma20;
+  const sma50 = isNaN(indicators.sma50) ? price : indicators.sma50;
+
   const bandwidth = bb.middle > 0 ? (bb.upper - bb.lower) / bb.middle : 0;
+  const bandwidthPercentile = percentileRank(bandwidth, indicators.bandwidthHistory || []);
+  const atrPercentile = percentileRank(atr, indicators.atrHistory || []);
 
-  // Breakout: ADX rising from low + Bollinger squeeze (very tight bandwidth)
-  if (adx > 20 && adx < 35 && bandwidth < 0.03) return 'BREAKOUT';
+  if (bandwidthPercentile < 10 && adx > 20) return 'BREAKOUT';
+  if (atrPercentile > 90) return 'VOLATILE';
+  if (adx > 25 && price > sma50 && sma20 > sma50 && indicators.sma50Slope > 0) return 'TRENDING_UP';
+  if (adx > 25 && price < sma50 && sma20 < sma50 && indicators.sma50Slope < 0) return 'TRENDING_DOWN';
 
-  // Volatile: very wide bandwidth or extreme ATR
-  if (bandwidth > 0.08 || (atr / price) > 0.04) return 'VOLATILE';
-
-  // Strong trend up
-  if (adx > 25 && price > sma50) return 'TRENDING_UP';
-
-  // Strong trend down
-  if (adx > 25 && price < sma50) return 'TRENDING_DOWN';
-
-  // Ranging / choppy
   return 'RANGING';
 }
 
@@ -76,7 +77,7 @@ export function generatePrediction(
   const iType = instrumentType || getInstrumentType(symbol);
 
   // ── P0 #3: Detect Market Regime ──
-  const regime = detectRegime(adx, percentB, price, sma50, bb, atrVal);
+  const regime = detectRegime(indicators);
 
   // ── P0 #2: Regime-based category weights ──
   // In trending markets → trust trend/MA indicators more, oscillators less
@@ -168,18 +169,23 @@ export function generatePrediction(
   oscillators.push({ name: 'MFI(14)', value: mfi, signal: mfiSignal, description: mfi < 20 ? 'Oversold (money flow)' : mfi > 80 ? 'Overbought (money flow)' : 'Neutral money flow' });
 
   // 6. RSI Divergence — high conviction signal, extra weight
-  const rsiPrev = isNaN(indicators.rsiPrev) ? rsi : indicators.rsiPrev;
-  const pricePrev = isNaN(indicators.priceChange) ? price : price - indicators.priceChange * 5;
   let divSignal: Signal;
-  if (price < pricePrev && rsi > rsiPrev && rsi < 45) {
-    divSignal = vote('BUY', oscWeight * 1.6); // Divergence is HIGH conviction
-  } else if (price > pricePrev && rsi < rsiPrev && rsi > 55) {
+  if (indicators.swingLow && indicators.swingLow.barsAgo < 15 && price < indicators.swingLow.price && rsi > indicators.swingLow.rsi) {
+    divSignal = vote('BUY', oscWeight * 1.6);
+  } else if (indicators.swingHigh && indicators.swingHigh.barsAgo < 15 && price > indicators.swingHigh.price && rsi < indicators.swingHigh.rsi) {
     divSignal = vote('SELL', oscWeight * 1.6);
   } else {
     divSignal = 'NEUTRAL';
     vote('NEUTRAL', oscWeight * 0.2);
   }
-  oscillators.push({ name: 'RSI Divergence', value: rsi - rsiPrev, signal: divSignal, description: divSignal === 'BUY' ? 'Bullish divergence detected' : divSignal === 'SELL' ? 'Bearish divergence detected' : 'No divergence' });
+  oscillators.push({ name: 'RSI Divergence', value: divSignal !== 'NEUTRAL' ? 1 : 0, signal: divSignal, description: divSignal === 'BUY' ? 'Bullish divergence detected' : divSignal === 'SELL' ? 'Bearish divergence detected' : 'No divergence' });
+
+  // 6b. CCI
+  let cciSignal: Signal;
+  if (indicators.cci < -100) cciSignal = vote('BUY', oscWeight * 0.9);
+  else if (indicators.cci > 100) cciSignal = vote('SELL', oscWeight * 0.9);
+  else { cciSignal = 'NEUTRAL'; vote('NEUTRAL', oscWeight * 0.3); }
+  oscillators.push({ name: 'CCI(20)', value: indicators.cci, signal: cciSignal, description: indicators.cci < -100 ? 'Oversold' : indicators.cci > 100 ? 'Overbought' : 'Neutral' });
 
   // ══════════════════════════════════════════════════════════════════════════
   // MOVING AVERAGES (weighted by maWeight)
@@ -232,7 +238,7 @@ export function generatePrediction(
   else { obvSignal = 'NEUTRAL'; vote('NEUTRAL', trendWeight * 0.3); }
   trend.push({ name: 'OBV', value: obv, signal: obvSignal, description: obv > obvPrev ? 'Volume confirming' : obv < obvPrev ? 'Volume diverging' : 'Volume flat' });
 
-  // 15. VWAP (NEW — was calculated but never used in scoring)
+  // 15. VWAP
   const vwap = isNaN(indicators.vwap) ? price : indicators.vwap;
   const vwapDist = vwap > 0 ? ((price - vwap) / vwap) * 100 : 0;
   let vwapSignal: Signal;
@@ -240,6 +246,32 @@ export function generatePrediction(
   else if (price < vwap) vwapSignal = vote('SELL', trendWeight * 0.9);
   else { vwapSignal = 'NEUTRAL'; vote('NEUTRAL', trendWeight * 0.3); }
   trend.push({ name: 'VWAP', value: vwap, signal: vwapSignal, description: `${vwapDist > 0 ? '+' : ''}${vwapDist.toFixed(2)}% from VWAP` });
+
+  // 16. Supertrend
+  let stSignal: Signal;
+  if (indicators.supertrend.direction === 'UP') stSignal = vote('BUY', trendWeight * 1.2);
+  else stSignal = vote('SELL', trendWeight * 1.2);
+  trend.push({ name: 'Supertrend', value: indicators.supertrend.value, signal: stSignal, description: `Trend is ${indicators.supertrend.direction}` });
+
+  // 17. Ichimoku
+  let ichiSignal: Signal;
+  if (price > indicators.ichimoku.cloudTop) ichiSignal = vote('BUY', trendWeight * 1.3);
+  else if (price < indicators.ichimoku.cloudBottom) ichiSignal = vote('SELL', trendWeight * 1.3);
+  else { ichiSignal = 'NEUTRAL'; vote('NEUTRAL', trendWeight * 0.5); }
+  trend.push({ name: 'Ichimoku', value: indicators.ichimoku.senkouA, signal: ichiSignal, description: `Price ${price > indicators.ichimoku.cloudTop ? 'above' : price < indicators.ichimoku.cloudBottom ? 'below' : 'inside'} cloud` });
+
+  // 18. Parabolic SAR
+  let sarSignal: Signal;
+  if (price > indicators.parabolicSAR) sarSignal = vote('BUY', trendWeight * 1.0);
+  else sarSignal = vote('SELL', trendWeight * 1.0);
+  trend.push({ name: 'Parabolic SAR', value: indicators.parabolicSAR, signal: sarSignal, description: `Price ${price > indicators.parabolicSAR ? 'above' : 'below'} SAR` });
+
+  // 19. CVD
+  let cvdSignal: Signal;
+  if (indicators.cvd > indicators.cvdPrev) cvdSignal = vote('BUY', trendWeight * 1.3);
+  else if (indicators.cvd < indicators.cvdPrev) cvdSignal = vote('SELL', trendWeight * 1.3);
+  else { cvdSignal = 'NEUTRAL'; vote('NEUTRAL', trendWeight * 0.5); }
+  trend.push({ name: 'CVD', value: indicators.cvd, signal: cvdSignal, description: `CVD ${indicators.cvd > indicators.cvdPrev ? 'rising' : indicators.cvd < indicators.cvdPrev ? 'falling' : 'flat'}` });
 
   // ══════════════════════════════════════════════════════════════════════════
   // SCORING — Weighted (P0 #2)
@@ -262,16 +294,17 @@ export function generatePrediction(
 
   const finalScore = Math.max(-100, Math.min(100, rawScore * adxMultiplier));
 
+  // Wider neutral zone — 20 indicators need stronger consensus for actionable signals
   let direction: SignalDirection;
-  if (finalScore > 50) direction = 'STRONG_BUY';
-  else if (finalScore > 15) direction = 'BUY';
-  else if (finalScore > -15) direction = 'NEUTRAL';
-  else if (finalScore > -50) direction = 'SELL';
+  if (finalScore > 60) direction = 'STRONG_BUY';
+  else if (finalScore > 25) direction = 'BUY';
+  else if (finalScore > -25) direction = 'NEUTRAL';
+  else if (finalScore > -60) direction = 'SELL';
   else direction = 'STRONG_SELL';
 
-  // Confidence — tighter in volatile regime
-  const confThresholdHigh = regime === 'VOLATILE' ? 70 : 60;
-  const confThresholdMed  = regime === 'VOLATILE' ? 40 : 30;
+  // Confidence — tighter in volatile/ranging regimes
+  const confThresholdHigh = regime === 'VOLATILE' || regime === 'RANGING' ? 65 : 55;
+  const confThresholdMed  = regime === 'VOLATILE' || regime === 'RANGING' ? 40 : 30;
   let confidence: 'LOW' | 'MEDIUM' | 'HIGH';
   if (Math.abs(finalScore) > confThresholdHigh) confidence = 'HIGH';
   else if (Math.abs(finalScore) > confThresholdMed) confidence = 'MEDIUM';
@@ -412,5 +445,6 @@ export function generatePrediction(
     buyCount,
     sellCount,
     neutralCount,
+    totalIndicators: oscillators.length + movingAverages.length + trend.length,
   };
 }

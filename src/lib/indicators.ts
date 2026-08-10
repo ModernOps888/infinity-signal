@@ -20,6 +20,18 @@ export interface AllIndicators {
   currentPrice: number;
   priceChange: number;
   priceChangePercent: number;
+  supertrend: { value: number; direction: 'UP' | 'DOWN' };
+  ichimoku: { tenkan: number; kijun: number; senkouA: number; senkouB: number; cloudTop: number; cloudBottom: number };
+  cci: number;
+  parabolicSAR: number;
+  cvd: number;
+  cvdPrev: number;
+  atrHistory: number[];
+  bandwidthHistory: number[];
+  swingHigh: { price: number; rsi: number; barsAgo: number } | null;
+  swingLow: { price: number; rsi: number; barsAgo: number } | null;
+  sma20Slope: number;
+  sma50Slope: number;
 }
 
 export function SMA(closes: number[], period: number): number[] {
@@ -334,7 +346,7 @@ export function WilliamsR(bars: Bar[], period: number = 14): number[] {
   return result;
 }
 
-export function VWAP(bars: Bar[]): number[] {
+export function CumulativeVWAP(bars: Bar[]): number[] {
   const result = new Array(bars.length).fill(NaN);
   
   let cumulativePriceVolume = 0;
@@ -381,6 +393,193 @@ export function MFI(bars: Bar[], period: number = 14): number[] {
   return result;
 }
 
+export function RVWAP(bars: Bar[], period: number = 20): number[] {
+  const result = new Array(bars.length).fill(NaN);
+  for (let i = period - 1; i < bars.length; i++) {
+    let pv = 0, vol = 0;
+    for (let j = 0; j < period; j++) {
+      const tp = (bars[i - j].high + bars[i - j].low + bars[i - j].close) / 3;
+      pv += tp * bars[i - j].volume;
+      vol += bars[i - j].volume;
+    }
+    if (vol > 0) result[i] = pv / vol;
+  }
+  return result;
+}
+
+export function Supertrend(bars: Bar[], period: number = 10, multiplier: number = 3): { value: number[], direction: ('UP'|'DOWN')[] } {
+  const atr = ATR(bars, period);
+  const upperBand = new Array(bars.length).fill(NaN);
+  const lowerBand = new Array(bars.length).fill(NaN);
+  const finalUpperBand = new Array(bars.length).fill(NaN);
+  const finalLowerBand = new Array(bars.length).fill(NaN);
+  const supertrend = new Array(bars.length).fill(NaN);
+  const direction: ('UP'|'DOWN')[] = new Array(bars.length).fill('UP');
+
+  for (let i = period - 1; i < bars.length; i++) {
+    const hl2 = (bars[i].high + bars[i].low) / 2;
+    upperBand[i] = hl2 + multiplier * atr[i];
+    lowerBand[i] = hl2 - multiplier * atr[i];
+
+    if (i === period - 1) {
+      finalUpperBand[i] = upperBand[i];
+      finalLowerBand[i] = lowerBand[i];
+      supertrend[i] = finalUpperBand[i];
+      direction[i] = 'DOWN';
+      continue;
+    }
+
+    finalUpperBand[i] = (upperBand[i] < finalUpperBand[i - 1] || bars[i - 1].close > finalUpperBand[i - 1]) ? upperBand[i] : finalUpperBand[i - 1];
+    finalLowerBand[i] = (lowerBand[i] > finalLowerBand[i - 1] || bars[i - 1].close < finalLowerBand[i - 1]) ? lowerBand[i] : finalLowerBand[i - 1];
+
+    if (supertrend[i - 1] === finalUpperBand[i - 1] && bars[i].close <= finalUpperBand[i]) {
+      supertrend[i] = finalUpperBand[i];
+      direction[i] = 'DOWN';
+    } else if (supertrend[i - 1] === finalUpperBand[i - 1] && bars[i].close > finalUpperBand[i]) {
+      supertrend[i] = finalLowerBand[i];
+      direction[i] = 'UP';
+    } else if (supertrend[i - 1] === finalLowerBand[i - 1] && bars[i].close >= finalLowerBand[i]) {
+      supertrend[i] = finalLowerBand[i];
+      direction[i] = 'UP';
+    } else if (supertrend[i - 1] === finalLowerBand[i - 1] && bars[i].close < finalLowerBand[i]) {
+      supertrend[i] = finalUpperBand[i];
+      direction[i] = 'DOWN';
+    }
+  }
+
+  return { value: supertrend, direction };
+}
+
+export function Ichimoku(bars: Bar[]): { tenkan: number[], kijun: number[], senkouA: number[], senkouB: number[] } {
+  const tenkan = new Array(bars.length).fill(NaN);
+  const kijun = new Array(bars.length).fill(NaN);
+  const senkouA = new Array(bars.length).fill(NaN);
+  const senkouB = new Array(bars.length).fill(NaN);
+
+  for (let i = 8; i < bars.length; i++) {
+    let hh = -Infinity, ll = Infinity;
+    for(let j=0; j<9; j++) {
+      hh = Math.max(hh, bars[i-j].high);
+      ll = Math.min(ll, bars[i-j].low);
+    }
+    tenkan[i] = (hh + ll) / 2;
+  }
+  for (let i = 25; i < bars.length; i++) {
+    let hh = -Infinity, ll = Infinity;
+    for(let j=0; j<26; j++) {
+      hh = Math.max(hh, bars[i-j].high);
+      ll = Math.min(ll, bars[i-j].low);
+    }
+    kijun[i] = (hh + ll) / 2;
+    senkouA[i] = (tenkan[i] + kijun[i]) / 2;
+  }
+  for (let i = 51; i < bars.length; i++) {
+    let hh = -Infinity, ll = Infinity;
+    for(let j=0; j<52; j++) {
+      hh = Math.max(hh, bars[i-j].high);
+      ll = Math.min(ll, bars[i-j].low);
+    }
+    senkouB[i] = (hh + ll) / 2;
+  }
+
+  return { tenkan, kijun, senkouA, senkouB };
+}
+
+export function CCI(bars: Bar[], period: number = 20): number[] {
+  const result = new Array(bars.length).fill(NaN);
+  const tp = bars.map(b => (b.high + b.low + b.close) / 3);
+  const smaTp = SMA(tp, period);
+
+  for (let i = period - 1; i < bars.length; i++) {
+    let meanDev = 0;
+    for (let j = 0; j < period; j++) {
+      meanDev += Math.abs(tp[i - j] - smaTp[i]);
+    }
+    meanDev /= period;
+    if (meanDev === 0) result[i] = 0;
+    else result[i] = (tp[i] - smaTp[i]) / (0.015 * meanDev);
+  }
+  return result;
+}
+
+export function ParabolicSAR(bars: Bar[]): number[] {
+  const sar = new Array(bars.length).fill(NaN);
+  if (bars.length < 2) return sar;
+  
+  let isUptrend = true;
+  let ep = bars[0].high;
+  let af = 0.02;
+  sar[0] = bars[0].low;
+  sar[1] = bars[0].low; // ensure second bar has a value to start with
+  
+  for (let i = 1; i < bars.length; i++) {
+    const prevSar = sar[i-1];
+    sar[i] = prevSar + af * (ep - prevSar);
+
+    if (isUptrend) {
+      if (bars[i].low < sar[i]) {
+        isUptrend = false;
+        sar[i] = ep;
+        ep = bars[i].low;
+        af = 0.02;
+      } else {
+        if (bars[i].high > ep) {
+          ep = bars[i].high;
+          af = Math.min(0.20, af + 0.02);
+        }
+        sar[i] = Math.min(sar[i], bars[i-1].low, i > 1 ? bars[i-2].low : bars[i-1].low);
+      }
+    } else {
+      if (bars[i].high > sar[i]) {
+        isUptrend = true;
+        sar[i] = ep;
+        ep = bars[i].high;
+        af = 0.02;
+      } else {
+        if (bars[i].low < ep) {
+          ep = bars[i].low;
+          af = Math.min(0.20, af + 0.02);
+        }
+        sar[i] = Math.max(sar[i], bars[i-1].high, i > 1 ? bars[i-2].high : bars[i-1].high);
+      }
+    }
+  }
+  return sar;
+}
+
+export function CVD(bars: Bar[]): number[] {
+  const result = new Array(bars.length).fill(NaN);
+  let cumulative = 0;
+  for (let i = 0; i < bars.length; i++) {
+    let delta = 0;
+    if (bars[i].close > bars[i].open) delta = bars[i].volume;
+    else if (bars[i].close < bars[i].open) delta = -bars[i].volume;
+    cumulative += delta;
+    result[i] = cumulative;
+  }
+  return result;
+}
+
+function findSwingHigh(bars: Bar[], rsi: number[], startIndex: number, lookback: number = 15) {
+  for (let i = startIndex - 2; i >= Math.max(2, startIndex - lookback); i--) {
+    if (bars[i].high > bars[i-1].high && bars[i].high > bars[i-2].high &&
+        bars[i].high > bars[i+1].high && bars[i].high > bars[i+2].high) {
+      return { price: bars[i].high, rsi: rsi[i], barsAgo: startIndex - i };
+    }
+  }
+  return null;
+}
+
+function findSwingLow(bars: Bar[], rsi: number[], startIndex: number, lookback: number = 15) {
+  for (let i = startIndex - 2; i >= Math.max(2, startIndex - lookback); i--) {
+    if (bars[i].low < bars[i-1].low && bars[i].low < bars[i-2].low &&
+        bars[i].low < bars[i+1].low && bars[i].low < bars[i+2].low) {
+      return { price: bars[i].low, rsi: rsi[i], barsAgo: startIndex - i };
+    }
+  }
+  return null;
+}
+
 export function computeAllIndicators(bars: Bar[]): AllIndicators {
   if (bars.length === 0) {
     return {
@@ -402,7 +601,19 @@ export function computeAllIndicators(bars: Bar[]): AllIndicators {
       rsiPrev: NaN,
       currentPrice: NaN,
       priceChange: NaN,
-      priceChangePercent: NaN
+      priceChangePercent: NaN,
+      supertrend: { value: NaN, direction: 'UP' },
+      ichimoku: { tenkan: NaN, kijun: NaN, senkouA: NaN, senkouB: NaN, cloudTop: NaN, cloudBottom: NaN },
+      cci: NaN,
+      parabolicSAR: NaN,
+      cvd: NaN,
+      cvdPrev: NaN,
+      atrHistory: [],
+      bandwidthHistory: [],
+      swingHigh: null,
+      swingLow: null,
+      sma20Slope: NaN,
+      sma50Slope: NaN
     };
   }
 
@@ -421,8 +632,13 @@ export function computeAllIndicators(bars: Bar[]): AllIndicators {
   const obvArr = OBV(bars);
   const stochObj = Stochastic(bars, 14, 3);
   const wRArr = WilliamsR(bars, 14);
-  const vwapArr = VWAP(bars);
+  const vwapArr = RVWAP(bars);
   const mfiArr = MFI(bars, 14);
+  const supertrendArr = Supertrend(bars, 10, 3);
+  const ichimokuObj = Ichimoku(bars);
+  const cciArr = CCI(bars, 20);
+  const sarArr = ParabolicSAR(bars);
+  const cvdArr = CVD(bars);
 
   const currentPrice = closes[lastIdx];
   let priceChange = NaN;
@@ -473,6 +689,34 @@ export function computeAllIndicators(bars: Bar[]): AllIndicators {
     rsiPrev: lastIdx >= 5 ? rsiArr[lastIdx - 5] : NaN,
     currentPrice,
     priceChange,
-    priceChangePercent
+    priceChangePercent,
+    supertrend: { value: supertrendArr.value[lastIdx], direction: supertrendArr.direction[lastIdx] },
+    ichimoku: { 
+      tenkan: ichimokuObj.tenkan[lastIdx], 
+      kijun: ichimokuObj.kijun[lastIdx], 
+      senkouA: ichimokuObj.senkouA[lastIdx], 
+      senkouB: ichimokuObj.senkouB[lastIdx],
+      cloudTop: Math.max(ichimokuObj.senkouA[lastIdx], ichimokuObj.senkouB[lastIdx]),
+      cloudBottom: Math.min(ichimokuObj.senkouA[lastIdx], ichimokuObj.senkouB[lastIdx])
+    },
+    cci: cciArr[lastIdx],
+    parabolicSAR: sarArr[lastIdx],
+    cvd: cvdArr[lastIdx],
+    cvdPrev: lastIdx > 0 ? cvdArr[lastIdx - 1] : NaN,
+    atrHistory: atrArr.slice(Math.max(0, lastIdx - 99)),
+    bandwidthHistory: bbArrBandwidth(bbObj, lastIdx),
+    swingHigh: findSwingHigh(bars, rsiArr, lastIdx, 15),
+    swingLow: findSwingLow(bars, rsiArr, lastIdx, 15),
+    sma20Slope: lastIdx >= 5 ? (sma20Arr[lastIdx] - sma20Arr[lastIdx - 5]) / 5 : NaN,
+    sma50Slope: lastIdx >= 5 ? (sma50Arr[lastIdx] - sma50Arr[lastIdx - 5]) / 5 : NaN
   };
+}
+
+function bbArrBandwidth(bbObj: any, lastIdx: number) {
+  const arr = [];
+  for(let i = Math.max(0, lastIdx - 99); i <= lastIdx; i++) {
+    const bw = (bbObj.upper[i] - bbObj.lower[i]) / bbObj.middle[i];
+    arr.push(bw);
+  }
+  return arr;
 }

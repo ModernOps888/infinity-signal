@@ -69,7 +69,7 @@ export async function getLatestTrade(symbol: string): Promise<{ price: number; t
   }
 }
 
-export async function getBars(symbol: string, timeframe: string, limit: number = 200): Promise<Bar[]> {
+export async function getBars(symbol: string, timeframe: string, limit: number = 500): Promise<Bar[]> {
   // Route crypto symbols to crypto-specific endpoint
   if (isCryptoSymbol(symbol)) {
     return getCryptoBars(symbol, timeframe, limit);
@@ -77,7 +77,7 @@ export async function getBars(symbol: string, timeframe: string, limit: number =
 
   try {
     // Calculate start date to ensure we get enough bars
-    const daysBack = timeframe === '1Day' ? limit + 10 : timeframe === '4Hour' ? Math.ceil(limit / 2) + 5 : Math.ceil(limit / 7) + 3;
+    const daysBack = timeframe === '1Day' ? limit + 30 : timeframe === '4Hour' ? Math.ceil(limit / 2) + 5 : Math.ceil(limit / 7) + 3;
     const start = new Date(Date.now() - daysBack * 24 * 60 * 60 * 1000).toISOString();
     const url = `${ALPACA_DATA_URL}/v2/stocks/${symbol}/bars?timeframe=${timeframe}&limit=${limit}&adjustment=split&start=${start}`;
     const response = await fetch(url, { headers: getHeaders() });
@@ -132,7 +132,7 @@ export async function searchAssets(query: string): Promise<Instrument[]> {
   }
 }
 
-export async function getCryptoBars(symbol: string, timeframe: string, limit: number = 200): Promise<Bar[]> {
+export async function getCryptoBars(symbol: string, timeframe: string, limit: number = 500): Promise<Bar[]> {
   try {
     // Alpaca crypto uses symbols without -USD suffix for some endpoints, but we keep it for clarity
     const url = `${ALPACA_DATA_URL}/v1beta3/crypto/us/bars?symbols=${encodeURIComponent(symbol)}&timeframe=${timeframe}&limit=${limit}`;

@@ -67,6 +67,7 @@ export interface Analysis {
   buyCount: number;
   sellCount: number;
   neutralCount: number;
+  totalIndicators: number;
 }
 
 // ── Instrument for search/watchlist ──

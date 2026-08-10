@@ -194,6 +194,40 @@
   border-radius: 8px;
 }
 
+/* ── Regime Badge Animations ───────────────────────────────────────────── */
+@keyframes regime-up {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 0%; }
+  100% { background-position: 0% 50%; }
+}
+@keyframes regime-down {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 100%; }
+  100% { background-position: 0% 50%; }
+}
+@keyframes regime-ranging {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+@keyframes regime-pulse {
+  0%, 100% { box-shadow: 0 0 8px currentColor; }
+  50% { box-shadow: 0 0 16px currentColor, 0 0 32px currentColor; }
+}
+@keyframes regime-lightning {
+  0%, 90% { filter: brightness(1); }
+  92% { filter: brightness(1.5); }
+  94% { filter: brightness(1); }
+  96% { filter: brightness(1.5); }
+  100% { filter: brightness(1); }
+}
+
+/* ── Gauge Sweep ─────────────────────────────────────────────────────────── */
+@keyframes gauge-sweep {
+  0% { transform: rotate(-90deg); }
+  100% { transform: rotate(var(--target-angle)); }
+}
+
 /* ── Reduced Motion ──────────────────────────────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
