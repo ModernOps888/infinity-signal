@@ -490,3 +490,9 @@ MIT — see [LICENSE](LICENSE) for details.
 <p align="center">
   Built with ❤️ by <a href="https://github.com/ModernOps888">ModernOps888</a>
 </p>
+---
+
+## Live Interactive Dashboard
+
+- **Launch Infinity Signal v2.1 Live in Browser (Free, No Sign-Up):** [https://infinitytechstack.uk/infinity-signal](https://infinitytechstack.uk/infinity-signal)
+- **Full Infinity Tech Stack Ecosystem:** [https://infinitytechstack.uk](https://infinitytechstack.uk)
