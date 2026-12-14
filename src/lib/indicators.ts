@@ -416,16 +416,19 @@ export function Supertrend(bars: Bar[], period: number = 10, multiplier: number 
   const supertrend = new Array(bars.length).fill(NaN);
   const direction: ('UP'|'DOWN')[] = new Array(bars.length).fill('UP');
 
+  let initialized = false;
   for (let i = period - 1; i < bars.length; i++) {
+    if (isNaN(atr[i])) continue;
     const hl2 = (bars[i].high + bars[i].low) / 2;
     upperBand[i] = hl2 + multiplier * atr[i];
     lowerBand[i] = hl2 - multiplier * atr[i];
 
-    if (i === period - 1) {
+    if (!initialized) {
       finalUpperBand[i] = upperBand[i];
       finalLowerBand[i] = lowerBand[i];
       supertrend[i] = finalUpperBand[i];
       direction[i] = 'DOWN';
+      initialized = true;
       continue;
     }
 
@@ -712,11 +715,13 @@ export function computeAllIndicators(bars: Bar[]): AllIndicators {
   };
 }
 
-function bbArrBandwidth(bbObj: any, lastIdx: number) {
-  const arr = [];
-  for(let i = Math.max(0, lastIdx - 99); i <= lastIdx; i++) {
-    const bw = (bbObj.upper[i] - bbObj.lower[i]) / bbObj.middle[i];
-    arr.push(bw);
+function bbArrBandwidth(bbObj: { upper: number[]; lower: number[]; middle: number[] }, lastIdx: number) {
+  const arr: number[] = [];
+  for (let i = Math.max(0, lastIdx - 99); i <= lastIdx; i++) {
+    const mid = bbObj.middle[i];
+    if (!isNaN(mid) && mid > 0) {
+      arr.push((bbObj.upper[i] - bbObj.lower[i]) / mid);
+    }
   }
   return arr;
 }

@@ -3,19 +3,21 @@ import { getBars } from '@/lib/alpaca';
 import { getYahooBars } from '@/lib/yahoo';
 import { computeAllIndicators } from '@/lib/indicators';
 import { generatePrediction } from '@/lib/predictions';
-import type { Timeframe } from '@/lib/types';
 import { getInstrumentType } from '@/lib/types';
+import { validateSymbol, validateTimeframe } from '@/lib/validation';
 
 export async function GET(request: NextRequest) {
   try {
-    const symbol = request.nextUrl.searchParams.get('symbol');
-    const timeframe = (request.nextUrl.searchParams.get('timeframe') || '1Hour') as Timeframe;
-
-    if (!symbol) {
-      return NextResponse.json({ error: 'Missing symbol' }, { status: 400 });
+    const rawSymbol = request.nextUrl.searchParams.get('symbol');
+    const upperSymbol = validateSymbol(rawSymbol);
+    if (!upperSymbol) {
+      return NextResponse.json({ error: 'Invalid or missing symbol' }, { status: 400 });
     }
 
-    const upperSymbol = symbol.toUpperCase();
+    const timeframe = validateTimeframe(request.nextUrl.searchParams.get('timeframe'), '1Hour');
+    if (!timeframe) {
+      return NextResponse.json({ error: 'Invalid timeframe' }, { status: 400 });
+    }
 
     // Fetch bars — Alpaca first, Yahoo fallback
     let bars = await getBars(upperSymbol, timeframe, 300);
@@ -45,8 +47,8 @@ export async function GET(request: NextRequest) {
       headers: { 'Cache-Control': 'public, max-age=60' },
     });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Analysis failed';
+    const message = error instanceof Error ? error.message : 'Unknown error';
     console.error('[Analysis API Error]', message);
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: 'Analysis failed' }, { status: 500 });
   }
 }

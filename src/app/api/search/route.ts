@@ -4,11 +4,14 @@ import { WATCHLIST } from '@/lib/types';
 import type { Instrument } from '@/lib/types';
 
 export async function GET(request: NextRequest) {
-  const q = request.nextUrl.searchParams.get('q');
-  if (!q) return NextResponse.json({ error: 'Missing query' }, { status: 400 });
+  const rawQ = request.nextUrl.searchParams.get('q');
+  const trimmed = rawQ?.trim() || '';
+  if (!trimmed || trimmed.length > 64) {
+    return NextResponse.json({ error: 'Invalid or missing query' }, { status: 400 });
+  }
 
-  const query = q.toLowerCase();
-  
+  const query = trimmed.toLowerCase();
+
   // Search WATCHLIST first (flatten the Record<string, Instrument[]>)
   const allWatchlistItems = Object.values(WATCHLIST).flat();
   const watchlistResults = allWatchlistItems.filter(
@@ -16,7 +19,7 @@ export async function GET(request: NextRequest) {
   );
 
   // Then try Alpaca
-  const alpacaResults = await searchAssets(q);
+  const alpacaResults = await searchAssets(trimmed);
 
   // Deduplicate by symbol
   const seen = new Set<string>();

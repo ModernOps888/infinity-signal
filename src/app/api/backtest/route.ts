@@ -2,18 +2,20 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getBars } from '@/lib/alpaca';
 import { getYahooBars } from '@/lib/yahoo';
 import { runBacktest } from '@/lib/backtest';
-import type { Timeframe } from '@/lib/types';
+import { validateSymbol, validateTimeframe } from '@/lib/validation';
 
 export async function GET(request: NextRequest) {
   try {
-    const symbol = request.nextUrl.searchParams.get('symbol');
-    const timeframe = (request.nextUrl.searchParams.get('timeframe') || '1Day') as Timeframe;
-
-    if (!symbol) {
-      return NextResponse.json({ error: 'Missing symbol' }, { status: 400 });
+    const rawSymbol = request.nextUrl.searchParams.get('symbol');
+    const upperSymbol = validateSymbol(rawSymbol);
+    if (!upperSymbol) {
+      return NextResponse.json({ error: 'Invalid or missing symbol' }, { status: 400 });
     }
 
-    const upperSymbol = symbol.toUpperCase();
+    const timeframe = validateTimeframe(request.nextUrl.searchParams.get('timeframe'), '1Day');
+    if (!timeframe) {
+      return NextResponse.json({ error: 'Invalid timeframe' }, { status: 400 });
+    }
 
     // Fetch as many bars as possible for backtesting
     let bars = await getBars(upperSymbol, timeframe, 500);
@@ -38,8 +40,8 @@ export async function GET(request: NextRequest) {
       headers: { 'Cache-Control': 'public, max-age=300' },
     });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Backtest failed';
+    const message = error instanceof Error ? error.message : 'Unknown error';
     console.error('[Backtest API Error]', message);
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: 'Backtest failed' }, { status: 500 });
   }
 }

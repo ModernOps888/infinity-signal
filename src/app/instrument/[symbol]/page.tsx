@@ -2,14 +2,20 @@
 
 import { useQuote } from '@/hooks/useQuote';
 import { useAnalysis } from '@/hooks/useAnalysis';
-import type { Timeframe, SignalDirection, Analysis, Instrument } from '@/lib/types';
+import type { Timeframe, SignalDirection, IndicatorSignal } from '@/lib/types';
 import { TIMEFRAME_LABELS, WATCHLIST } from '@/lib/types';
 import Link from 'next/link';
 import { useState, useEffect, useRef, use } from 'react';
 
 export default function InstrumentPage({ params }: { params: Promise<{ symbol: string }> }) {
   const { symbol } = use(params);
-  const uppercaseSymbol = symbol.toUpperCase();
+  let decodedSymbol = symbol;
+  try {
+    decodedSymbol = decodeURIComponent(symbol);
+  } catch {
+    decodedSymbol = symbol;
+  }
+  const uppercaseSymbol = decodedSymbol.toUpperCase();
 
   const [timeframe, setTimeframe] = useState<Timeframe>('1Hour');
   const { quote, isLoading: quoteLoading } = useQuote(uppercaseSymbol);
@@ -26,27 +32,24 @@ export default function InstrumentPage({ params }: { params: Promise<{ symbol: s
 
   const prevPrice = useRef<number | undefined>(undefined);
   const [tickClass, setTickClass] = useState('');
+  const quotePrice = quote?.price;
 
   // Handle tick animations
   useEffect(() => {
-    if (quote && quote.price !== undefined) {
-      if (prevPrice.current !== undefined && quote.price !== prevPrice.current) {
-        if (quote.price > prevPrice.current) {
-          setTickClass('tick-up text-green-400');
-        } else if (quote.price < prevPrice.current) {
-          setTickClass('tick-down text-red-400');
-        }
-        
+    if (quotePrice !== undefined) {
+      if (prevPrice.current !== undefined && quotePrice !== prevPrice.current) {
+        const nextTick = quotePrice > prevPrice.current ? 'tick-up text-green-400' : 'tick-down text-red-400';
+        const startT = setTimeout(() => setTickClass(nextTick), 0);
         const timer = setTimeout(() => {
           setTickClass('');
         }, 1000);
-        
-        prevPrice.current = quote.price;
-        return () => clearTimeout(timer);
+
+        prevPrice.current = quotePrice;
+        return () => { clearTimeout(startT); clearTimeout(timer); };
       }
-      prevPrice.current = quote.price;
+      prevPrice.current = quotePrice;
     }
-  }, [quote?.price]);
+  }, [quotePrice]);
 
   // Helper to render signal badge
   const renderSignalBadge = (signal: SignalDirection) => {
@@ -59,7 +62,7 @@ export default function InstrumentPage({ params }: { params: Promise<{ symbol: s
   };
 
   // Helper for indicator section
-  const renderIndicatorList = (indicators: any[], title: string) => {
+  const renderIndicatorList = (indicators: IndicatorSignal[], title: string) => {
     if (!indicators || indicators.length === 0) return null;
     return (
       <div className="mb-6 last:mb-0">
@@ -117,7 +120,7 @@ export default function InstrumentPage({ params }: { params: Promise<{ symbol: s
         </svg>
         <div className="absolute bottom-6 text-center flex flex-col items-center">
           <span className="text-5xl font-mono font-bold tracking-tighter" style={{ color: strokeColor }}>
-            {score > 0 ? `+${score}` : score}
+            {score > 0 ? `+${Math.round(score)}` : Math.round(score)}
           </span>
         </div>
         <div className="w-full flex justify-between text-[10px] text-gray-500 font-bold px-6 uppercase mt-2">
@@ -160,7 +163,7 @@ export default function InstrumentPage({ params }: { params: Promise<{ symbol: s
               ) : (
                 <>
                   <span className={`text-5xl md:text-[64px] font-mono tracking-tight transition-colors duration-300 ${tickClass}`}>
-                    {quote?.price.toFixed(2) || '0.00'}
+                    {quote?.price != null ? quote.price.toFixed(2) : '0.00'}
                   </span>
                   {quote?.change !== undefined && quote?.changePercent !== undefined && (
                     <div className={`flex flex-col text-right ${quote.change >= 0 ? 'text-green-400' : 'text-red-400'}`}>

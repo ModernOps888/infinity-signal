@@ -1,4 +1,4 @@
-import type { Bar, Timeframe, Analysis } from './types';
+import type { Bar, Timeframe } from './types';
 import { computeAllIndicators } from './indicators';
 import { generatePrediction } from './predictions';
 import { getInstrumentType } from './types';
@@ -147,7 +147,7 @@ export function runBacktest(
 
   const hitRate = totalSignals > 0 ? (hits / totalSignals) * 100 : 0;
   const buyHitRate = buySignals > 0 ? (buyHits / buySignals) * 100 : 0;
-  const sellHitRate = sellSignals > 0 ? ((hits - buyHits) / sellSignals) * 100 : 0;
+  const sellHitRate = sellSignals > 0 ? (sellHits / sellSignals) * 100 : 0;
   const avgBarsToTarget = hits > 0 ? totalBarsToTarget / hits : 0;
 
   const avgWin = wins > 0 ? totalWinPct / wins : 0;
@@ -157,8 +157,9 @@ export function runBacktest(
   const avgReturn = returns.length > 0 ? returns.reduce((a,b)=>a+b, 0) / returns.length : 0;
   const stdDev = returns.length > 1 ? Math.sqrt(returns.reduce((a,b)=>a+Math.pow(b-avgReturn, 2), 0) / (returns.length - 1)) : 0;
   const years = bars.length > 0 ? (new Date(bars[bars.length-1].timestamp).getTime() - new Date(bars[0].timestamp).getTime()) / (365.25 * 24 * 60 * 60 * 1000) : 0;
-  const tradesPerYear = years > 0 ? returns.length / years : 0;
-  const sharpeRatio = stdDev === 0 ? 0 : (avgReturn / stdDev) * Math.sqrt(tradesPerYear);
+  const tradesPerYear = years > (1 / 365.25) ? returns.length / years : 0;
+  const rawSharpe = stdDev === 0 ? 0 : (avgReturn / stdDev) * Math.sqrt(tradesPerYear);
+  const sharpeRatio = Number.isFinite(rawSharpe) ? rawSharpe : 0;
 
   const profitFactor = totalLossDollar > 0 ? totalWinDollar / totalLossDollar : totalWinDollar > 0 ? 999 : 0;
 
@@ -192,7 +193,7 @@ export function runBacktest(
       to: bars.length > 0 ? bars[bars.length - 1].timestamp : '',
     },
     sharpeRatio: Math.round(sharpeRatio * 100) / 100,
-    maxDrawdown: Math.round(maxDrawdown * 100) / 100,
+    maxDrawdown: Math.round(maxDrawdown * 10000) / 100,
     profitFactor: Math.round(profitFactor * 100) / 100,
     confidenceInterval: {
       lower: Math.round(lower * 10000) / 100,

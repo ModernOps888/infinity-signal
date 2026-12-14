@@ -1,4 +1,4 @@
 @echo off
 echo Starting InfinityPulse Terminal on http://localhost:3001...
-cd /d "c:\InfinityTrader\infinity-pulse"
+cd /d "%~dp0"
 npm run dev

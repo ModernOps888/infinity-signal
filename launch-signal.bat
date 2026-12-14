@@ -12,6 +12,6 @@ echo  Memory limit: 512MB
 echo  Press Ctrl+C to stop.
 echo.
 
-cd /d "c:\InfinitySignal"
+cd /d "%~dp0"
 set NODE_OPTIONS=--max-old-space-size=512
 npm run dev

@@ -1,14 +1,20 @@
 import type { Quote, Bar } from './types';
+import { validateSymbol, validateTimeframe } from './validation';
 
 const YAHOO_BASE = 'https://query1.finance.yahoo.com';
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+const FETCH_TIMEOUT_MS = 10000;
 
 export async function getYahooQuote(symbol: string): Promise<Quote | null> {
+  const validSymbol = validateSymbol(symbol);
+  if (!validSymbol) return null;
+
   try {
-    const url = `${YAHOO_BASE}/v8/finance/chart/${symbol}?range=2d&interval=1d&includePrePost=false`;
+    const url = `${YAHOO_BASE}/v8/finance/chart/${encodeURIComponent(validSymbol)}?range=2d&interval=1d&includePrePost=false`;
     const response = await fetch(url, {
       headers: { 'User-Agent': USER_AGENT },
       next: { revalidate: 0 },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
     if (!response.ok) return null;
 
@@ -23,7 +29,7 @@ export async function getYahooQuote(symbol: string): Promise<Quote | null> {
     const changePercent = prevClose !== 0 ? (change / prevClose) * 100 : 0;
 
     return {
-      symbol,
+      symbol: validSymbol,
       price,
       prevClose,
       change,
@@ -33,28 +39,39 @@ export async function getYahooQuote(symbol: string): Promise<Quote | null> {
       source: 'yahoo',
     };
   } catch (error) {
-    console.error(`[Yahoo] Quote error for ${symbol}:`, error);
+    const msg = error instanceof Error ? error.message : 'Unknown error';
+    console.error(`[Yahoo] Quote error for ${validSymbol}: ${msg}`);
     return null;
   }
 }
 
 export async function getYahooBars(symbol: string, timeframe: string, limit: number = 300): Promise<Bar[]> {
+  const validSymbol = validateSymbol(symbol);
+  const validTf = validateTimeframe(timeframe, '1Day');
+  if (!validSymbol || !validTf) return [];
+
+  const boundedLimit = Math.max(1, Math.min(500, Math.floor(limit)));
+
   try {
     let interval = '1d';
     let range = '2y';
 
-    switch (timeframe) {
-      case '15Min': interval = '15m'; range = '5d'; break;
-      case '1Hour': interval = '1h'; range = '1mo'; break;
-      case '4Hour': interval = '1h'; range = '3mo'; break; // aggregate 4x 1h
+    switch (validTf) {
+      case '15Min':  interval = '15m'; range = '5d'; break;
+      case '1Hour':  interval = '1h';  range = '1mo'; break;
+      case '4Hour':  interval = '1h';  range = '3mo'; break; // aggregate 4x 1h
+      case '3Day':   interval = '1d';  range = '5y'; break;  // aggregate 3x 1d
+      case '1Week':  interval = '1wk'; range = '5y'; break;
+      case '1Month': interval = '1mo'; range = '10y'; break;
       case '1Day':
-      default:      interval = '1d'; range = '2y'; break;
+      default:       interval = '1d';  range = '2y'; break;
     }
 
-    const url = `${YAHOO_BASE}/v8/finance/chart/${symbol}?range=${range}&interval=${interval}&includePrePost=false`;
+    const url = `${YAHOO_BASE}/v8/finance/chart/${encodeURIComponent(validSymbol)}?range=${range}&interval=${interval}&includePrePost=false`;
     const response = await fetch(url, {
       headers: { 'User-Agent': USER_AGENT },
       next: { revalidate: 0 },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
     if (!response.ok) return [];
 
@@ -84,26 +101,28 @@ export async function getYahooBars(symbol: string, timeframe: string, limit: num
       }
     }
 
-    // For 4h: aggregate every 4 x 1h bars into a single 4h bar
-    if (timeframe === '4Hour' && bars.length >= 4) {
+    // Aggregate 4 x 1h bars for 4Hour, or 3 x 1d bars for 3Day
+    const aggSize = validTf === '4Hour' ? 4 : validTf === '3Day' ? 3 : 1;
+    if (aggSize > 1 && bars.length >= aggSize) {
       const aggregated: Bar[] = [];
-      for (let i = 0; i + 3 < bars.length; i += 4) {
-        const chunk = bars.slice(i, i + 4);
+      for (let i = 0; i <= bars.length - aggSize; i += aggSize) {
+        const chunk = bars.slice(i, i + aggSize);
         aggregated.push({
           timestamp: chunk[0].timestamp,
           open: chunk[0].open,
           high: Math.max(...chunk.map(b => b.high)),
           low: Math.min(...chunk.map(b => b.low)),
-          close: chunk[3].close,
+          close: chunk[chunk.length - 1].close,
           volume: chunk.reduce((s, b) => s + b.volume, 0),
         });
       }
-      return aggregated.slice(-limit);
+      return aggregated.slice(-boundedLimit);
     }
 
-    return bars.slice(-limit);
+    return bars.slice(-boundedLimit);
   } catch (error) {
-    console.error(`[Yahoo] Bars error for ${symbol}:`, error);
+    const msg = error instanceof Error ? error.message : 'Unknown error';
+    console.error(`[Yahoo] Bars error for ${validSymbol}: ${msg}`);
     return [];
   }
 }

@@ -52,6 +52,7 @@ export interface IndicatorSignal {
   value: number;
   signal: 'BUY' | 'SELL' | 'NEUTRAL';
   description: string;
+  weight?: number;
 }
 // ── Market Regime ──
 export type MarketRegime = 'TRENDING_UP' | 'TRENDING_DOWN' | 'RANGING' | 'VOLATILE' | 'BREAKOUT';
@@ -86,7 +87,7 @@ export interface Instrument {
 
 // ── Watchlist categories ──
 export const WATCHLIST: Record<string, Instrument[]> = {
-  'InfinityTrader Core': [
+  'Core Indices & Tech': [
     { symbol: 'SPY', name: 'S&P 500 ETF', type: 'etf', exchange: 'NYSE' },
     { symbol: 'QQQ', name: 'Nasdaq 100 ETF', type: 'etf', exchange: 'NASDAQ' },
     { symbol: 'IWM', name: 'Russell 2000 ETF', type: 'etf', exchange: 'NYSE' },

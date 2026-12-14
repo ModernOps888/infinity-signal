@@ -125,13 +125,14 @@ export function generatePrediction(
   // 1. RSI(14) — Adaptive thresholds
   const rsi = isNaN(indicators.rsi) ? 50 : indicators.rsi;
   let rsiSignal: Signal;
-  if (rsi < rsiOversold) rsiSignal = vote('BUY', oscWeight * 1.2);        // Strong oversold
-  else if (rsi > rsiOverbought) rsiSignal = vote('SELL', oscWeight * 1.2); // Strong overbought
+  const rsiW = oscWeight * 1.2;
+  if (rsi < rsiOversold) rsiSignal = vote('BUY', rsiW);        // Strong oversold
+  else if (rsi > rsiOverbought) rsiSignal = vote('SELL', rsiW); // Strong overbought
   else if (rsi >= rsiOversold && rsi < rsiSoftLow) rsiSignal = vote('BUY', oscWeight * 0.8);  // Soft buy zone
   else if (rsi > rsiSoftHigh && rsi <= rsiOverbought) rsiSignal = vote('SELL', oscWeight * 0.8);
   else { rsiSignal = 'NEUTRAL'; vote('NEUTRAL', oscWeight * 0.5); }
   const rsiZoneDesc = rsi < rsiOversold ? `Oversold (<${rsiOversold})` : rsi > rsiOverbought ? `Overbought (>${rsiOverbought})` : `Neutral (${rsiOversold}-${rsiOverbought})`;
-  oscillators.push({ name: 'RSI(14)', value: rsi, signal: rsiSignal, description: rsiZoneDesc });
+  oscillators.push({ name: 'RSI(14)', value: rsi, signal: rsiSignal, description: rsiZoneDesc, weight: 1.2 });
 
   // 2. Stochastic(14,3) — Adaptive thresholds
   const stochK = isNaN(indicators.stochastic.k) ? 50 : indicators.stochastic.k;
@@ -140,7 +141,7 @@ export function generatePrediction(
   if (stochK < stochOversold && stochK > stochD) stochSignal = vote('BUY', oscWeight);
   else if (stochK > stochOverbought && stochK < stochD) stochSignal = vote('SELL', oscWeight);
   else { stochSignal = 'NEUTRAL'; vote('NEUTRAL', oscWeight * 0.5); }
-  oscillators.push({ name: 'Stochastic(14,3)', value: stochK, signal: stochSignal, description: `%K: ${stochK.toFixed(1)}, %D: ${stochD.toFixed(1)}` });
+  oscillators.push({ name: 'Stochastic(14,3)', value: stochK, signal: stochSignal, description: `%K: ${stochK.toFixed(1)}, %D: ${stochD.toFixed(1)}`, weight: 1.0 });
 
   // 3. Williams %R(14)
   const williamsR = isNaN(indicators.williamsR) ? -50 : indicators.williamsR;
@@ -148,7 +149,7 @@ export function generatePrediction(
   if (williamsR < -80) willRSignal = vote('BUY', oscWeight * 0.8);
   else if (williamsR > -20) willRSignal = vote('SELL', oscWeight * 0.8);
   else { willRSignal = 'NEUTRAL'; vote('NEUTRAL', oscWeight * 0.3); }
-  oscillators.push({ name: 'Williams %R(14)', value: williamsR, signal: willRSignal, description: williamsR < -80 ? 'Oversold' : williamsR > -20 ? 'Overbought' : 'Neutral zone' });
+  oscillators.push({ name: 'Williams %R(14)', value: williamsR, signal: willRSignal, description: williamsR < -80 ? 'Oversold' : williamsR > -20 ? 'Overbought' : 'Neutral zone', weight: 0.8 });
 
   // 4. MACD — higher weight (very reliable)
   const macdLine = isNaN(indicators.macd.line) ? 0 : indicators.macd.line;
@@ -158,7 +159,7 @@ export function generatePrediction(
   if (macdLine > macdSignalLine && macdHist > 0) macdSignal = vote('BUY', oscWeight * 1.3);
   else if (macdLine < macdSignalLine && macdHist < 0) macdSignal = vote('SELL', oscWeight * 1.3);
   else { macdSignal = 'NEUTRAL'; vote('NEUTRAL', oscWeight * 0.5); }
-  oscillators.push({ name: 'MACD(12,26,9)', value: macdLine, signal: macdSignal, description: `Line: ${macdLine.toFixed(3)}, Signal: ${macdSignalLine.toFixed(3)}, Hist: ${macdHist.toFixed(3)}` });
+  oscillators.push({ name: 'MACD(12,26,9)', value: macdLine, signal: macdSignal, description: `Line: ${macdLine.toFixed(3)}, Signal: ${macdSignalLine.toFixed(3)}, Hist: ${macdHist.toFixed(3)}`, weight: 1.3 });
 
   // 5. MFI — volume-weighted, very useful
   const mfi = isNaN(indicators.mfi) ? 50 : indicators.mfi;
@@ -166,7 +167,7 @@ export function generatePrediction(
   if (mfi < 20) mfiSignal = vote('BUY', oscWeight * 1.1);
   else if (mfi > 80) mfiSignal = vote('SELL', oscWeight * 1.1);
   else { mfiSignal = 'NEUTRAL'; vote('NEUTRAL', oscWeight * 0.3); }
-  oscillators.push({ name: 'MFI(14)', value: mfi, signal: mfiSignal, description: mfi < 20 ? 'Oversold (money flow)' : mfi > 80 ? 'Overbought (money flow)' : 'Neutral money flow' });
+  oscillators.push({ name: 'MFI(14)', value: mfi, signal: mfiSignal, description: mfi < 20 ? 'Oversold (money flow)' : mfi > 80 ? 'Overbought (money flow)' : 'Neutral money flow', weight: 1.1 });
 
   // 6. RSI Divergence — high conviction signal, extra weight
   let divSignal: Signal;
@@ -178,14 +179,14 @@ export function generatePrediction(
     divSignal = 'NEUTRAL';
     vote('NEUTRAL', oscWeight * 0.2);
   }
-  oscillators.push({ name: 'RSI Divergence', value: divSignal !== 'NEUTRAL' ? 1 : 0, signal: divSignal, description: divSignal === 'BUY' ? 'Bullish divergence detected' : divSignal === 'SELL' ? 'Bearish divergence detected' : 'No divergence' });
+  oscillators.push({ name: 'RSI Divergence', value: divSignal !== 'NEUTRAL' ? 1 : 0, signal: divSignal, description: divSignal === 'BUY' ? 'Bullish divergence detected' : divSignal === 'SELL' ? 'Bearish divergence detected' : 'No divergence', weight: 1.6 });
 
   // 6b. CCI
   let cciSignal: Signal;
   if (indicators.cci < -100) cciSignal = vote('BUY', oscWeight * 0.9);
   else if (indicators.cci > 100) cciSignal = vote('SELL', oscWeight * 0.9);
   else { cciSignal = 'NEUTRAL'; vote('NEUTRAL', oscWeight * 0.3); }
-  oscillators.push({ name: 'CCI(20)', value: indicators.cci, signal: cciSignal, description: indicators.cci < -100 ? 'Oversold' : indicators.cci > 100 ? 'Overbought' : 'Neutral' });
+  oscillators.push({ name: 'CCI(20)', value: indicators.cci, signal: cciSignal, description: indicators.cci < -100 ? 'Oversold' : indicators.cci > 100 ? 'Overbought' : 'Neutral', weight: 0.9 });
 
   // ══════════════════════════════════════════════════════════════════════════
   // MOVING AVERAGES (weighted by maWeight)
@@ -193,23 +194,23 @@ export function generatePrediction(
 
   // 7. SMA20
   const sma20Signal: Signal = vote(price > sma20 ? 'BUY' : 'SELL', maWeight);
-  movingAverages.push({ name: 'SMA(20)', value: sma20, signal: sma20Signal, description: `Price ${price > sma20 ? 'above' : 'below'} SMA20` });
+  movingAverages.push({ name: 'SMA(20)', value: sma20, signal: sma20Signal, description: `Price ${price > sma20 ? 'above' : 'below'} SMA20`, weight: 1.0 });
 
   // 8. SMA50 — longer-term, slightly higher weight
   const sma50Signal: Signal = vote(price > sma50 ? 'BUY' : 'SELL', maWeight * 1.1);
-  movingAverages.push({ name: 'SMA(50)', value: sma50, signal: sma50Signal, description: `Price ${price > sma50 ? 'above' : 'below'} SMA50` });
+  movingAverages.push({ name: 'SMA(50)', value: sma50, signal: sma50Signal, description: `Price ${price > sma50 ? 'above' : 'below'} SMA50`, weight: 1.1 });
 
   // 9. EMA12
   const ema12Signal: Signal = vote(price > ema12 ? 'BUY' : 'SELL', maWeight * 0.9);
-  movingAverages.push({ name: 'EMA(12)', value: ema12, signal: ema12Signal, description: `Price ${price > ema12 ? 'above' : 'below'} EMA12` });
+  movingAverages.push({ name: 'EMA(12)', value: ema12, signal: ema12Signal, description: `Price ${price > ema12 ? 'above' : 'below'} EMA12`, weight: 0.9 });
 
   // 10. EMA26
   const ema26Signal: Signal = vote(price > ema26 ? 'BUY' : 'SELL', maWeight * 0.9);
-  movingAverages.push({ name: 'EMA(26)', value: ema26, signal: ema26Signal, description: `Price ${price > ema26 ? 'above' : 'below'} EMA26` });
+  movingAverages.push({ name: 'EMA(26)', value: ema26, signal: ema26Signal, description: `Price ${price > ema26 ? 'above' : 'below'} EMA26`, weight: 0.9 });
 
   // 11. SMA20 vs SMA50 (Golden/Death Cross) — high conviction
   const crossSignal: Signal = vote(sma20 > sma50 ? 'BUY' : 'SELL', maWeight * 1.3);
-  movingAverages.push({ name: 'SMA Cross (20/50)', value: sma20 - sma50, signal: crossSignal, description: sma20 > sma50 ? 'Golden cross setup' : 'Death cross setup' });
+  movingAverages.push({ name: 'SMA Cross (20/50)', value: sma20 - sma50, signal: crossSignal, description: sma20 > sma50 ? 'Golden cross setup' : 'Death cross setup', weight: 1.3 });
 
   // ══════════════════════════════════════════════════════════════════════════
   // TREND (weighted by trendWeight)
@@ -217,7 +218,7 @@ export function generatePrediction(
 
   // 12. ADX — strength filter (votes NEUTRAL but its value modulates via regime)
   const adxDesc = adx > 40 ? 'Very strong trend' : adx > 25 ? 'Strong trend' : adx > 20 ? 'Moderate trend' : 'Weak/ranging';
-  trend.push({ name: 'ADX(14)', value: adx, signal: 'NEUTRAL', description: adxDesc });
+  trend.push({ name: 'ADX(14)', value: adx, signal: 'NEUTRAL', description: adxDesc, weight: 1.0 });
   // ADX doesn't vote buy/sell — it's already captured in regime-based weights
 
   // 13. Bollinger %B
@@ -227,7 +228,7 @@ export function generatePrediction(
   else if (percentB >= 0.4 && percentB <= 0.6) { bbSignal = 'NEUTRAL'; vote('NEUTRAL', trendWeight * 0.3); }
   else if (percentB < 0.4) bbSignal = vote('BUY', trendWeight * 0.8);
   else { bbSignal = vote('SELL', trendWeight * 0.8); }
-  trend.push({ name: 'Bollinger %B', value: percentB, signal: bbSignal, description: `%B: ${percentB.toFixed(3)}` });
+  trend.push({ name: 'Bollinger %B', value: percentB, signal: bbSignal, description: `%B: ${percentB.toFixed(3)}`, weight: 1.2 });
 
   // 14. OBV trend
   const obv = isNaN(indicators.obv) ? 0 : indicators.obv;
@@ -236,7 +237,7 @@ export function generatePrediction(
   if (obv > obvPrev) obvSignal = vote('BUY', trendWeight);
   else if (obv < obvPrev) obvSignal = vote('SELL', trendWeight);
   else { obvSignal = 'NEUTRAL'; vote('NEUTRAL', trendWeight * 0.3); }
-  trend.push({ name: 'OBV', value: obv, signal: obvSignal, description: obv > obvPrev ? 'Volume confirming' : obv < obvPrev ? 'Volume diverging' : 'Volume flat' });
+  trend.push({ name: 'OBV', value: obv, signal: obvSignal, description: obv > obvPrev ? 'Volume confirming' : obv < obvPrev ? 'Volume diverging' : 'Volume flat', weight: 1.0 });
 
   // 15. VWAP
   const vwap = isNaN(indicators.vwap) ? price : indicators.vwap;
@@ -245,33 +246,33 @@ export function generatePrediction(
   if (price > vwap) vwapSignal = vote('BUY', trendWeight * 0.9);
   else if (price < vwap) vwapSignal = vote('SELL', trendWeight * 0.9);
   else { vwapSignal = 'NEUTRAL'; vote('NEUTRAL', trendWeight * 0.3); }
-  trend.push({ name: 'VWAP', value: vwap, signal: vwapSignal, description: `${vwapDist > 0 ? '+' : ''}${vwapDist.toFixed(2)}% from VWAP` });
+  trend.push({ name: 'VWAP', value: vwap, signal: vwapSignal, description: `${vwapDist > 0 ? '+' : ''}${vwapDist.toFixed(2)}% from VWAP`, weight: 0.9 });
 
   // 16. Supertrend
   let stSignal: Signal;
   if (indicators.supertrend.direction === 'UP') stSignal = vote('BUY', trendWeight * 1.2);
   else stSignal = vote('SELL', trendWeight * 1.2);
-  trend.push({ name: 'Supertrend', value: indicators.supertrend.value, signal: stSignal, description: `Trend is ${indicators.supertrend.direction}` });
+  trend.push({ name: 'Supertrend', value: indicators.supertrend.value, signal: stSignal, description: `Trend is ${indicators.supertrend.direction}`, weight: 1.2 });
 
   // 17. Ichimoku
   let ichiSignal: Signal;
   if (price > indicators.ichimoku.cloudTop) ichiSignal = vote('BUY', trendWeight * 1.3);
   else if (price < indicators.ichimoku.cloudBottom) ichiSignal = vote('SELL', trendWeight * 1.3);
   else { ichiSignal = 'NEUTRAL'; vote('NEUTRAL', trendWeight * 0.5); }
-  trend.push({ name: 'Ichimoku', value: indicators.ichimoku.senkouA, signal: ichiSignal, description: `Price ${price > indicators.ichimoku.cloudTop ? 'above' : price < indicators.ichimoku.cloudBottom ? 'below' : 'inside'} cloud` });
+  trend.push({ name: 'Ichimoku', value: indicators.ichimoku.senkouA, signal: ichiSignal, description: `Price ${price > indicators.ichimoku.cloudTop ? 'above' : price < indicators.ichimoku.cloudBottom ? 'below' : 'inside'} cloud`, weight: 1.3 });
 
   // 18. Parabolic SAR
   let sarSignal: Signal;
   if (price > indicators.parabolicSAR) sarSignal = vote('BUY', trendWeight * 1.0);
   else sarSignal = vote('SELL', trendWeight * 1.0);
-  trend.push({ name: 'Parabolic SAR', value: indicators.parabolicSAR, signal: sarSignal, description: `Price ${price > indicators.parabolicSAR ? 'above' : 'below'} SAR` });
+  trend.push({ name: 'Parabolic SAR', value: indicators.parabolicSAR, signal: sarSignal, description: `Price ${price > indicators.parabolicSAR ? 'above' : 'below'} SAR`, weight: 1.0 });
 
   // 19. CVD
   let cvdSignal: Signal;
   if (indicators.cvd > indicators.cvdPrev) cvdSignal = vote('BUY', trendWeight * 1.3);
   else if (indicators.cvd < indicators.cvdPrev) cvdSignal = vote('SELL', trendWeight * 1.3);
   else { cvdSignal = 'NEUTRAL'; vote('NEUTRAL', trendWeight * 0.5); }
-  trend.push({ name: 'CVD', value: indicators.cvd, signal: cvdSignal, description: `CVD ${indicators.cvd > indicators.cvdPrev ? 'rising' : indicators.cvd < indicators.cvdPrev ? 'falling' : 'flat'}` });
+  trend.push({ name: 'CVD', value: indicators.cvd, signal: cvdSignal, description: `CVD ${indicators.cvd > indicators.cvdPrev ? 'rising' : indicators.cvd < indicators.cvdPrev ? 'falling' : 'flat'}`, weight: 1.3 });
 
   // ══════════════════════════════════════════════════════════════════════════
   // SCORING — Weighted (P0 #2)

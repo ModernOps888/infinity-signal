@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import useSWR from 'swr';
 import { useQuote } from '@/hooks/useQuote';
 import { useAnalysis } from '@/hooks/useAnalysis';
@@ -52,7 +52,19 @@ const GLASS: React.CSSProperties = {
 const ALL_INSTRUMENTS = Object.values(WATCHLIST).flat();
 const CATEGORIES      = Object.entries(WATCHLIST);
 const findInst = (sym: string) => ALL_INSTRUMENTS.find(i => i.symbol === sym);
-const fetcher = (url: string) => fetch(url).then(r => r.json());
+const fetcher = async (url: string) => {
+  const r = await fetch(url);
+  if (!r.ok) {
+    throw new Error(`HTTP ${r.status}`);
+  }
+  return r.json();
+};
+
+function csvCell(value: string | number): string {
+  const str = String(value ?? '');
+  const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
 
 function fmtPrice(n: number) {
   if (n >= 10000) return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -236,7 +248,8 @@ function Gauge({ score, confidence }: { score: number; confidence?: string }) {
         />
         {/* Needle */}
         <line x1="130" y1="130" x2="130" y2="50" stroke={C.text1} strokeWidth={2.5} strokeLinecap="round"
-          style={{ transformOrigin: '130px 130px', animation: 'gauge-sweep 1.4s cubic-bezier(0.34, 1.56, 0.64, 1) forwards' }}
+          className="gauge-needle"
+          style={{ transform: `rotate(${needleAngle}deg)` }}
         />
         {/* Center dot */}
         <circle cx="130" cy="130" r="5" fill={color} style={{ filter: `drop-shadow(0 0 4px ${color})` }} />
@@ -270,7 +283,7 @@ function IndicatorRow({ ind }: { ind: IndicatorSignal }) {
   const fillColor = signalColor(ind.signal);
   const dotColor = ind.signal.includes('BUY') ? C.green : ind.signal.includes('SELL') ? C.red : C.text4;
 
-  const w = (ind as any).weight ?? 1;
+  const w = ind.weight ?? 1;
   const stars = w >= 1.3 ? '★★★' : w >= 1.0 ? '★★' : '★';
 
   const isCVD = ind.name.toUpperCase().includes('CVD') || ind.name.toUpperCase().includes('VOLUME DELTA');
@@ -508,6 +521,14 @@ function BacktestPanel({ symbol, tf }: { symbol: string; tf: Timeframe }) {
 // SignalHistoryPanel — shows recent logged signals
 // ══════════════════════════════════════════════════════════════════════════════
 function SignalHistoryPanel({ symbol }: { symbol: string }) {
+  const [now, setNow] = useState<number | null>(null);
+
+  useEffect(() => {
+    const init = setTimeout(() => setNow(Date.now()), 0);
+    const id = setInterval(() => setNow(Date.now()), 60000);
+    return () => { clearTimeout(init); clearInterval(id); };
+  }, []);
+
   const { data } = useSWR<{ signals: Array<{ id: string; timestamp: string; timeframe: string; direction: string; score: number; confidence: string; regime: string; price: number }> }>(
     `/api/signals?symbol=${encodeURIComponent(symbol)}&limit=10`,
     fetcher,
@@ -524,8 +545,8 @@ function SignalHistoryPanel({ symbol }: { symbol: string }) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
         {data.signals.map((s) => {
           const color = s.direction.includes('BUY') ? C.green : s.direction.includes('SELL') ? C.red : C.text4;
-          const age = Math.round((Date.now() - new Date(s.timestamp).getTime()) / 60000);
-          const ageLabel = age < 60 ? `${age}m ago` : age < 1440 ? `${Math.round(age / 60)}h ago` : `${Math.round(age / 1440)}d ago`;
+          const age = now !== null ? Math.max(0, Math.round((now - new Date(s.timestamp).getTime()) / 60000)) : 0;
+          const ageLabel = now === null ? 'just now' : age < 60 ? `${age}m ago` : age < 1440 ? `${Math.round(age / 60)}h ago` : `${Math.round(age / 1440)}d ago`;
           return (
             <div key={s.id} style={{
               display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px',
@@ -564,7 +585,7 @@ function MultiTimeframeSummary({ symbol, currentTf, onSelect }: { symbol: string
   });
 
   // P0 #1: Multi-TF Confluence
-  const loaded = results.filter(Boolean) as Analysis[];
+  const loaded = results.filter((a): a is Analysis => Boolean(a && typeof a.score === 'number' && typeof a.direction === 'string'));
   let masterScore = 0;
   let agreementCount = 0;
   let masterDirection: 'BUY' | 'SELL' | 'NEUTRAL' = 'NEUTRAL';
@@ -797,19 +818,20 @@ function InstrumentDetail({ symbol }: { symbol: string }) {
   const inst      = findInst(symbol);
   const prevPrice = useRef<number | undefined>(undefined);
   const [tick, setTick] = useState('');
-
-  useEffect(() => { setTf('1Hour'); }, [symbol]);
+  const quotePrice = quote?.price;
 
   useEffect(() => {
-    if (quote?.price !== undefined) {
-      if (prevPrice.current !== undefined && quote.price !== prevPrice.current) {
-        setTick(quote.price > prevPrice.current ? 'tick-up' : 'tick-down');
-        const t = setTimeout(() => setTick(''), 700);
-        return () => clearTimeout(t);
+    if (quotePrice !== undefined) {
+      if (prevPrice.current !== undefined && quotePrice !== prevPrice.current) {
+        const nextTick = quotePrice > prevPrice.current ? 'tick-up' : 'tick-down';
+        const startT = setTimeout(() => setTick(nextTick), 0);
+        const endT = setTimeout(() => setTick(''), 700);
+        prevPrice.current = quotePrice;
+        return () => { clearTimeout(startT); clearTimeout(endT); };
       }
-      prevPrice.current = quote.price;
+      prevPrice.current = quotePrice;
     }
-  }, [quote?.price]);
+  }, [quotePrice]);
 
   // Log signal to history when analysis loads (MEDIUM/HIGH confidence only)
   useEffect(() => {
@@ -826,22 +848,22 @@ function InstrumentDetail({ symbol }: { symbol: string }) {
         }),
       }).catch(() => {});
     }
-  }, [analysis?.symbol, analysis?.timeframe, analysis?.direction, analysis?.score]);
+  }, [analysis]);
 
   // CSV export
   const exportCSV = () => {
     if (!analysis) return;
     const allIndicators = [...analysis.oscillators, ...analysis.movingAverages, ...analysis.trend];
     const header = 'Indicator,Value,Signal,Description';
-    const rows = allIndicators.map(i => `"${i.name}",${i.value},"${i.signal}","${i.description}"`);
+    const rows = allIndicators.map(i => `${csvCell(i.name)},${Number.isFinite(i.value) ? i.value : ''},${csvCell(i.signal)},${csvCell(i.description)}`);
     const meta = [
-      `Symbol,${analysis.symbol}`, `Timeframe,${analysis.timeframe}`,
-      `Direction,${analysis.direction}`, `Score,${analysis.score}`,
-      `Confidence,${analysis.confidence}`, `Regime,${analysis.regime}`,
-      `Price,${analysis.price}`, `Timestamp,${analysis.timestamp}`, '',
+      `Symbol,${csvCell(analysis.symbol)}`, `Timeframe,${csvCell(analysis.timeframe)}`,
+      `Direction,${csvCell(analysis.direction)}`, `Score,${analysis.score}`,
+      `Confidence,${csvCell(analysis.confidence)}`, `Regime,${csvCell(analysis.regime)}`,
+      `Price,${analysis.price}`, `Timestamp,${csvCell(analysis.timestamp)}`, '',
     ];
     const csv = [...meta, header, ...rows].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv' });
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url; a.download = `${analysis.symbol}_${analysis.timeframe}_${new Date().toISOString().slice(0,10)}.csv`;
@@ -920,7 +942,7 @@ function InstrumentDetail({ symbol }: { symbol: string }) {
                     const isRanging = r === 'RANGING';
                     const isVolatile = r === 'VOLATILE';
                     
-                    const adx = analysis.trend?.find((i: any) => i.name.includes('ADX'))?.value;
+                    const adx = analysis.trend?.find((i) => i.name.includes('ADX'))?.value;
                     const adxText = typeof adx === 'number' ? ` (ADX ${adx.toFixed(1)})` : '';
                     
                     let bg = '';
@@ -1000,9 +1022,9 @@ function InstrumentDetail({ symbol }: { symbol: string }) {
             {/* Key Levels */}
             <div className="fade-in fade-in-d3" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
               {[
-                { label: 'RSI(14)', value: analysis.oscillators[0]?.value, warn: (v: number) => v > 70 ? 'Overbought' : v < 30 ? 'Oversold' : 'Normal', color: (v: number) => v > 70 || v < 30 ? C.amber : C.text2 },
-                { label: 'MACD Hist', value: analysis.oscillators[3]?.value, warn: (v: number) => v > 0 ? 'Bullish' : v < 0 ? 'Bearish' : 'Flat', color: (v: number) => v > 0 ? C.green : v < 0 ? C.red : C.text2 },
-                { label: 'ADX(14)', value: analysis.trend[0]?.value, warn: (v: number) => v > 25 ? 'Trending' : v < 20 ? 'Ranging' : 'Weak', color: (v: number) => v > 25 ? C.cyan : C.text2 },
+                { label: 'RSI(14)', value: analysis.oscillators?.find(o => o.name.startsWith('RSI'))?.value, warn: (v: number) => v > 70 ? 'Overbought' : v < 30 ? 'Oversold' : 'Normal', color: (v: number) => v > 70 || v < 30 ? C.amber : C.text2 },
+                { label: 'MACD Line', value: analysis.oscillators?.find(o => o.name.startsWith('MACD'))?.value, warn: (v: number) => v > 0 ? 'Bullish' : v < 0 ? 'Bearish' : 'Flat', color: (v: number) => v > 0 ? C.green : v < 0 ? C.red : C.text2 },
+                { label: 'ADX(14)', value: analysis.trend?.find(t => t.name.startsWith('ADX'))?.value, warn: (v: number) => v > 25 ? 'Trending' : v < 20 ? 'Ranging' : 'Weak', color: (v: number) => v > 25 ? C.cyan : C.text2 },
               ].map(({ label, value, warn, color }) => (
                 <div key={label} style={{ ...GLASS, padding: '12px 14px' }}>
                   <div style={{ fontSize: 9, color: C.text4, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 6 }}>{label}</div>
@@ -1030,7 +1052,7 @@ function InstrumentDetail({ symbol }: { symbol: string }) {
               </button>
               <button onClick={() => {
                 if (!analysis) return;
-                const text = `${analysis.symbol} ${TIMEFRAME_LABELS[analysis.timeframe]} — ${analysis.direction} (${analysis.confidence})\nScore: ${analysis.score.toFixed(1)} | Regime: ${analysis.regime}\nPrice: $${analysis.price.toFixed(2)}\n${analysis.buyCount} Buy / ${analysis.sellCount} Sell / ${analysis.neutralCount} Neutral\n\nGenerated by Infinity Signal v2.0`;
+                const text = `${analysis.symbol} ${TIMEFRAME_LABELS[analysis.timeframe]} - ${analysis.direction} (${analysis.confidence})\nScore: ${analysis.score.toFixed(1)} | Regime: ${analysis.regime}\nPrice: $${analysis.price.toFixed(2)}\n${analysis.buyCount} Buy / ${analysis.sellCount} Sell / ${analysis.neutralCount} Neutral\n\nGenerated by Infinity Signal v2.2.0`;
                 navigator.clipboard.writeText(text).catch(() => {});
               }} className="hover-lift" style={{
                 ...GLASS, padding: '8px 16px', cursor: 'pointer', border: `1px solid ${C.border}`,
@@ -1064,7 +1086,7 @@ function Search({ onSelect }: { onSelect: (s: string) => void }) {
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!q.trim()) { setResults([]); setOpen(false); return; }
+    if (!q.trim()) return;
     const t = setTimeout(async () => {
       try {
         const r = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
@@ -1083,7 +1105,16 @@ function Search({ onSelect }: { onSelect: (s: string) => void }) {
   return (
     <div ref={ref} style={{ position: 'relative', width: 260 }}>
       <input
-        value={q} onChange={e => setQ(e.target.value)} onFocus={() => results.length > 0 && setOpen(true)}
+        value={q}
+        onChange={e => {
+          const val = e.target.value;
+          setQ(val);
+          if (!val.trim()) {
+            setResults([]);
+            setOpen(false);
+          }
+        }}
+        onFocus={() => results.length > 0 && setOpen(true)}
         placeholder="🔍  Search ticker..."
         style={{
           width: '100%', padding: '7px 14px',
@@ -1219,7 +1250,7 @@ export default function App() {
                   <span style={{ fontSize: 9, fontWeight: 600, color: C.text4, background: 'rgba(255,255,255,0.04)', borderRadius: 4, padding: '1px 6px' }}>{instruments.length}</span>
                   <div style={{ flex: 1, height: 1, background: C.border }} />
                 </div>
-                {instruments.map((inst, idx) => (
+                {instruments.map((inst) => (
                   <WatchlistRow key={inst.symbol} instrument={inst} isSelected={selected === inst.symbol} onClick={() => { setSelected(inst.symbol); setShowScan(false); }} index={globalIdx++} />
                 ))}
               </div>
